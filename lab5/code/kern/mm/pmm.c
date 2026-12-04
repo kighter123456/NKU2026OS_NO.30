@@ -334,7 +334,20 @@ int copy_range(pde_t *to, pde_t *from, uintptr_t start, uintptr_t end, bool shar
         if (ptep==NULL) { start=ROUNDDOWN(start+PTSIZE,PTSIZE)-PGSIZE; continue; }
         if (!(*ptep & PTE_V)) continue;
         struct Page *src=pte2page(*ptep), *dst=src;
-        uint32_t perm=*ptep & (PTE_R|PTE_W|PTE_X|PTE_U|PTE_A|PTE_D);
+        uint32_t perm=*ptep & (PTE_R|PTE_W|PTE_X|PTE_U|PTE_A|PTE_D|PTE_COW);
+#ifndef LAB5_EAGER_COPY
+        /* Fork publishes no child until all mappings are ready. Map the child
+         * first: if allocation fails, do not revoke this parent's write bit. */
+        if (!share) {
+            if (perm & (PTE_W|PTE_COW)) perm=(perm & ~PTE_W)|PTE_COW;
+            int ret=page_insert(to,src,start,perm);
+            if(ret!=0) return ret;
+            *ptep=pte_create(page2ppn(src),perm);
+            tlb_invalidate(from,start);
+            cow_counters.shared++;
+            continue;
+        }
+#endif
         if (!share) {
             if ((dst=alloc_page())==NULL) return -E_NO_MEM;
             memcpy(page2kva(dst),page2kva(src),PGSIZE);

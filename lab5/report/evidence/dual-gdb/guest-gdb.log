@@ -1,0 +1,80 @@
+add symbol table from file "obj/__user_hello.out"
+0x0000000000001000 in ?? ()
+Hardware assisted breakpoint 1 at 0x80009e: file user/libs/syscall.c, line 16.
+
+Temporary breakpoint 1, syscall (x5=0, x4=0, x3=0, x2=0, x1=0, num=18) at user/libs/syscall.c:16
+16	    asm volatile("ecall" : "+r"(a0) : "r"(a1),"r"(a2),"r"(a3),"r"(a4),"r"(a5) : "memory");
+
+=== USER BEFORE ECALL ===
+=> 0x80009e <sys_getpid+12>:	ecall
+   0x8000a2 <sys_getpid+16>:	sext.w	a0,a0
+   0x8000a4 <sys_getpid+18>:	ret
+pc             0x80009e	0x80009e <sys_getpid+12>
+sp             0x7fffffe0	0x7fffffe0
+a0             0x12	18
+a1             0x0	0
+sscratch       0xffffffffc0512ec0	-1068421440
+sstatus        0x8000000000046022	-9223372036854489054
+satp           0x800000000008050e	-9223372036854250226
+PASS: stopped at user SYS_getpid ECALL
+PASS: user sp and separate kernel sscratch identified
+Hardware assisted breakpoint 2 at 0xffffffffc0200f94: file kern/trap/trapentry.S, line 119.
+
+Temporary breakpoint 2, __alltraps () at kern/trap/trapentry.S:119
+119	    SAVE_ALL
+
+=== HARDWARE TRAP ENTRY ===
+pc             0xffffffffc0200f94	0xffffffffc0200f94 <__alltraps>
+sp             0x7fffffe0	0x7fffffe0
+sepc           0x80009e	8388766
+scause         0x8000000000000005	-9223372036854775803
+sscratch       0xffffffffc0512ec0	-1068421440
+sstatus        0x8000000000046020	-9223372036854489056
+PASS: ECALL reaches exact trap vector with original sepc
+Hardware assisted breakpoint 3 at 0xffffffffc020642a: file kern/syscall/syscall.c, line 35.
+
+Temporary breakpoint 3, syscall () at kern/syscall/syscall.c:35
+35	    struct trapframe *tf=current->tf;
+
+=== KERNEL DISPATCH ===
+$1 = 2
+$2 = 0x8000a2
+$3 = 18
+sp             0xffffffffc0512d80	0xffffffffc0512d80
+sscratch       0x0	0
+PASS: handler advances saved epc exactly four bytes
+PASS: SAVE_ALL preserves user sp and clears sscratch in kernel
+Hardware assisted breakpoint 4 at 0xffffffffc0201060: file kern/trap/trapentry.S, line 130.
+
+Temporary breakpoint 4, __trapret () at kern/trap/trapentry.S:130
+130	    sret
+
+=== BEFORE SRET ===
+=> 0xffffffffc0201060 <__trapret+92>:	sret
+   0xffffffffc0201064 <forkrets>:	mv	sp,a0
+pc             0xffffffffc0201060	0xffffffffc0201060 <__trapret+92>
+sp             0x7fffffe0	0x7fffffe0
+sepc           0x8000a2	8388770
+a0             0x2	2
+sscratch       0xffffffffc0512ec0	-1068421440
+sstatus        0x8000000000046020	-9223372036854489056
+PASS: SYS_getpid result and next user instruction are restored
+PASS: RESTORE_ALL reinstates user sp and next kernel stack
+PASS: SPP selects U mode
+Hardware assisted breakpoint 5 at 0x8000a2: file user/libs/syscall.c, line 17.
+
+Temporary breakpoint 5, sys_getpid () at user/libs/syscall.c:17
+17	    return (int)a0;
+
+=== USER AFTER SRET ===
+=> 0x8000a2 <sys_getpid+16>:	sext.w	a0,a0
+   0x8000a4 <sys_getpid+18>:	ret
+   0x8000a6 <sys_putc>:	mv	a1,a0
+pc             0x8000a2	0x8000a2 <sys_getpid+16>
+sp             0x7fffffe0	0x7fffffe0
+a0             0x2	2
+sstatus        0x8000000000046022	-9223372036854489054
+sscratch       0xffffffffc0512ec0	-1068421440
+PASS: SRET resumes exact user PC, result and stack
+GUEST ECALL/SRET CHECKS PASSED
+[Inferior 1 (process 1) detached]

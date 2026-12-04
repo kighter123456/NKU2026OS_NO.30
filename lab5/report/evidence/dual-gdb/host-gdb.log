@@ -1,0 +1,126 @@
+$ gdb -q -nx -batch -ex set pagination off -ex set startup-with-shell off -ex set auto-load off -ex set confirm off -ex source tools/qemu_ecall_host.py --args /home/kighter/.cache/oslab/qemu-6.2.0/build-debug/qemu-system-riscv64 -machine virt -m 128M -icount shift=0,sleep=off -display none -monitor none -serial file:/tmp/oslab5/report/evidence/dual-gdb/qemu.log -bios default -kernel bin/ucore.img -gdb tcp:127.0.0.1:34551 -S
+Breakpoint 1 at 0x5e2482: file ../target/riscv/insn_trans/trans_privileged.c.inc, line 24.
+Breakpoint 2 at 0x5e25ad: file ../target/riscv/insn_trans/trans_privileged.c.inc, line 77.
+[Thread debugging using libthread_db enabled]
+Using host libthread_db library "/lib/x86_64-linux-gnu/libthread_db.so.1".
+[New Thread 0x7ffff6c8d640 (LWP 1498)]
+[New Thread 0x7ffff6156640 (LWP 1499)]
+[Switching to Thread 0x7ffff6156640 (LWP 1499)]
+
+Thread 3 "qemu-system-ris" hit Breakpoint 2, trans_sret (ctx=0x7ffff61555e0, a=0x7ffff61554b0) at ../target/riscv/insn_trans/trans_privileged.c.inc:77
+77	    tcg_gen_movi_tl(cpu_pc, ctx->base.pc_next);
+
+=== translate_sret ===
+TCG guest instruction PC = 0xffffffffc0201060
+#0  trans_sret (ctx=0x7ffff61555e0, a=0x7ffff61554b0) at ../target/riscv/insn_trans/trans_privileged.c.inc:77
+#1  0x0000555555b1102b in decode_insn32 (ctx=0x7ffff61555e0, insn=270532723) at libqemu-riscv64-softmmu.fa.p/decode-insn32.c.inc:5308
+#2  0x0000555555b387b9 in decode_opc (env=0x5555568a1340, ctx=0x7ffff61555e0, opcode=115) at ../target/riscv/translate.c:600
+#3  0x0000555555b38b59 in riscv_tr_translate_insn (dcbase=0x7ffff61555e0, cpu=0x5555568981b0) at ../target/riscv/translate.c:667
+#4  0x0000555555c5f4c3 in translator_loop (ops=0x5555565005e0 <riscv_tr_ops>, db=0x7ffff61555e0, cpu=0x5555568981b0, tb=0x7fffe0ad8b80, max_insns=512) at ../accel/tcg/translator.c:103
+SOURCE 77
+79	    if (has_ext(ctx, RVS)) {
+SOURCE 79
+80	        gen_helper_sret(cpu_pc, cpu_env, cpu_pc);
+SOURCE 80
+81	        tcg_gen_exit_tb(NULL, 0); /* no chaining */
+SOURCE 81
+82	        ctx->base.is_jmp = DISAS_NORETURN;
+SOURCE 82
+86	    return true;
+SOURCE 86
+90	}
+SOURCE 90
+decode_insn32 (ctx=0x7ffff61555e0, insn=270532723) at libqemu-riscv64-softmmu.fa.p/decode-insn32.c.inc:5308
+5308	                        if (trans_sret(ctx, &u.f_empty)) return true;
+PASS: translate_sret source next completed
+qemu-system-riscv64: warning: icount sleep disabled and no active timers
+
+Thread 3 "qemu-system-ris" hit Breakpoint 1, trans_ecall (ctx=0x7ffff61555e0, a=0x7ffff61554b0) at ../target/riscv/insn_trans/trans_privileged.c.inc:24
+24	    generate_exception(ctx, RISCV_EXCP_U_ECALL);
+
+=== translate_ecall ===
+TCG guest instruction PC = 0x80009e
+#0  trans_ecall (ctx=0x7ffff61555e0, a=0x7ffff61554b0) at ../target/riscv/insn_trans/trans_privileged.c.inc:24
+#1  0x0000555555b10f65 in decode_insn32 (ctx=0x7ffff61555e0, insn=115) at libqemu-riscv64-softmmu.fa.p/decode-insn32.c.inc:5284
+#2  0x0000555555b387b9 in decode_opc (env=0x5555568a1340, ctx=0x7ffff61555e0, opcode=115) at ../target/riscv/translate.c:600
+#3  0x0000555555b38b59 in riscv_tr_translate_insn (dcbase=0x7ffff61555e0, cpu=0x5555568981b0) at ../target/riscv/translate.c:667
+#4  0x0000555555c5f4c3 in translator_loop (ops=0x5555565005e0 <riscv_tr_ops>, db=0x7ffff61555e0, cpu=0x5555568981b0, tb=0x7fffe09c14c0, max_insns=512) at ../accel/tcg/translator.c:103
+SOURCE 24
+25	    return true;
+SOURCE 25
+26	}
+SOURCE 26
+decode_insn32 (ctx=0x7ffff61555e0, insn=115) at libqemu-riscv64-softmmu.fa.p/decode-insn32.c.inc:5284
+5284	                    if (trans_ecall(ctx, &u.f_empty)) return true;
+PASS: translate_ecall source next completed
+Breakpoint 3 at 0x555555a8e8bb: file ../target/riscv/cpu_helper.c, line 968.
+
+Thread 3 "qemu-system-ris" hit Breakpoint 3, riscv_cpu_do_interrupt (cs=0x5555568981b0) at ../target/riscv/cpu_helper.c:968
+968	    RISCVCPU *cpu = RISCV_CPU(cs);
+
+=== execute_ecall ===
+PASS: actual user ECALL runtime, not a firmware SBI call
+BEFORE: priv=U pc=0x80009e a0=18 mstatus=0xa000460a2
+#0  riscv_cpu_do_interrupt (cs=0x5555568981b0) at ../target/riscv/cpu_helper.c:968
+#1  0x0000555555c53c05 in cpu_handle_exception (cpu=0x5555568981b0, ret=0x7ffff6155780) at ../accel/tcg/cpu-exec.c:680
+#2  0x0000555555c54401 in cpu_exec (cpu=0x5555568981b0) at ../accel/tcg/cpu-exec.c:944
+#3  0x0000555555c7651f in tcg_cpus_exec (cpu=0x5555568981b0) at ../accel/tcg/tcg-accel-ops.c:67
+#4  0x0000555555c77533 in rr_cpu_thread_fn (arg=0x5555568981b0) at ../accel/tcg/tcg-accel-ops-rr.c:223
+#5  0x0000555555e3a713 in qemu_thread_start (args=0x5555568bc940) at ../util/qemu-thread-posix.c:556
+cpu_handle_exception (cpu=0x5555568981b0, ret=0x7ffff6155780) at ../accel/tcg/cpu-exec.c:681
+681	            qemu_mutex_unlock_iothread();
+AFTER: priv=1 pc=0xffffffffc0200f94 sepc=0x80009e scause=8 mstatus=0xa000460a0
+PASS: exception enters S mode
+PASS: hardware sepc keeps ECALL address and scause is user ECALL
+PASS: hardware PC redirects to direct stvec
+PASS: SPP records U and SIE is cleared on entry
+Breakpoint 4 at 0x555555a94206: file ../target/riscv/op_helper.c, line 79.
+
+Thread 3 "qemu-system-ris" hit Breakpoint 4, helper_sret (env=0x5555568a1340, cpu_pc_deb=18446744072637911136) at ../target/riscv/op_helper.c:79
+79	    if (!(env->priv >= PRV_S)) {
+
+=== execute_sret ===
+BEFORE SRET: priv=1 sepc=0x8000a2 mstatus=0xa000460a0
+#0  helper_sret (env=0x5555568a1340, cpu_pc_deb=18446744072637911136) at ../target/riscv/op_helper.c:79
+#1  0x00007fffd136a13d in code_gen_buffer ()
+#2  0x0000555555c53188 in cpu_tb_exec (cpu=0x5555568981b0, itb=0x7fffe09b5040, tb_exit=0x7ffff6155784) at ../accel/tcg/cpu-exec.c:357
+#3  0x0000555555c53fd1 in cpu_loop_exec_tb (cpu=0x5555568981b0, tb=0x7fffe09b5040, last_tb=0x7ffff6155790, tb_exit=0x7ffff6155784) at ../accel/tcg/cpu-exec.c:842
+#4  0x0000555555c543ba in cpu_exec (cpu=0x5555568981b0) at ../accel/tcg/cpu-exec.c:1001
+#5  0x0000555555c7651f in tcg_cpus_exec (cpu=0x5555568981b0) at ../accel/tcg/tcg-accel-ops.c:67
+SRET SOURCE 79
+83	    target_ulong retpc = env->sepc;
+SRET SOURCE 83
+84	    if (!riscv_has_ext(env, RVC) && (retpc & 0x3)) {
+SRET SOURCE 84
+88	    if (get_field(env->mstatus, MSTATUS_TSR) && !(env->priv >= PRV_M)) {
+SRET SOURCE 88
+92	    if (riscv_has_ext(env, RVH) && riscv_cpu_virt_enabled(env) &&
+SRET SOURCE 92
+97	    mstatus = env->mstatus;
+SRET SOURCE 97
+99	    if (riscv_has_ext(env, RVH) && !riscv_cpu_virt_enabled(env)) {
+SRET SOURCE 99
+121	        prev_priv = get_field(mstatus, MSTATUS_SPP);
+SRET SOURCE 121
+123	        mstatus = set_field(mstatus, MSTATUS_SIE,
+SRET SOURCE 123
+125	        mstatus = set_field(mstatus, MSTATUS_SPIE, 1);
+SRET SOURCE 125
+126	        mstatus = set_field(mstatus, MSTATUS_SPP, PRV_U);
+SRET SOURCE 126
+127	        env->mstatus = mstatus;
+SRET SOURCE 127
+130	    riscv_cpu_set_mode(env, prev_priv);
+SRET SOURCE 130
+132	    return retpc;
+AFTER SRET HELPER: priv=0 mstatus=0xa000460a2; next PC=0x8000a2
+PASS: sret helper restores U privilege
+PASS: SIE is restored from SPIE
+PASS: SPIE becomes one after sret
+[Thread 0x7ffff6156640 (LWP 1499) exited]
+[Thread 0x7ffff6c910c0 (LWP 1495) exited]
+[Thread 0x7ffff6c8d640 (LWP 1498) exited]
+[New process 1495]
+[Inferior 1 (process 1495) exited normally]
+PASS: observed both TCG translations and both runtime transitions
+QEMU ECALL/SRET SOURCE CHECKS PASSED

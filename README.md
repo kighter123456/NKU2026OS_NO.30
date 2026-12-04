@@ -10,7 +10,7 @@
 | [lab2](lab2/) | 物理内存管理 | [lab2 实验报告](lab2/report/report.md) |
 | [lab3](lab3/) | 中断与异常 | [lab3 实验报告](lab3/report/report.md) |
 | [lab4](lab4/) | 页映射与内核线程管理 | [lab4 实验报告](lab4/report/report.md) |
-| [lab5](lab5/) | 用户进程与系统调用；原包评分 130/130 | [lab5 实验报告](lab5/report/report.md) |
+| [lab5](lab5/) | 用户进程、COW、双 GDB；原包评分 130/130 | [lab5 实验报告](lab5/report/report.md) |
 
 运行与调试步骤见 [lab1 使用说明](lab1/code/README.md)，原始验证记录见 [lab1/code/evidence](lab1/code/evidence/)。
 
@@ -28,7 +28,7 @@ root/
     └── report/
 ```
 
-各实验的构建和验证步骤见各目录 README。Lab5 的双重 GDB 调试分支缺少配套材料，COW 为未实现的选做内容，具体范围见其报告。
+各实验的构建和验证步骤见各目录 README。Lab5 已完成必做模块、COW 独立测试和双重 GDB 源码调试，详见其报告与分工文档。
 
 ## 编译与验证
 

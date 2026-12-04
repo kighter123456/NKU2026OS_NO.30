@@ -1,0 +1,12 @@
+{
+  "qemu_exited_normally": true,
+  "kernel_state_and_oom_checks": true,
+  "real_user_write_faults": true,
+  "nested_fork_isolation": true,
+  "kernel_wait_copyout": true,
+  "parent_first_write": true,
+  "cross_page_kernel_write": true,
+  "genuine_readonly_protection": true,
+  "all_resources_reclaimed": true,
+  "no_kernel_panic": true
+}

@@ -1,63 +1,40 @@
 --- original/Makefile
-+++ lab5/code/Makefile
-@@ -36,7 +36,7 @@
- CFLAGS  := -mcmodel=medany -O2 -std=gnu99 -Wno-unused
- CFLAGS	+= -fno-builtin -Wall -nostdinc $(DEFS)
- CFLAGS	+= -fno-stack-protector -ffunction-sections -fdata-sections
++++ final/Makefile
+@@ -39 +39,2 @@
 -CFLAGS	+= -g
-+CFLAGS	+= -g -march=rv64imac_zicsr_zifencei -mabi=lp64 -msmall-data-limit=0 -mno-relax
- CTYPE	:= c S
- 
- LD      := $(GCCPREFIX)ld
-@@ -113,7 +113,10 @@
- USER_BINS	:=
- 
- $(call add_files_cc,$(call listf_cc,$(ULIBDIR)),ulibs,$(UCFLAGS))
++RISCV_ARCH ?= rv64imac_zicsr_zifencei
++CFLAGS	+= -g -march=$(RISCV_ARCH) -mabi=lp64 -msmall-data-limit=0 -mno-relax
+@@ -116 +117,4 @@
 -$(call add_files_cc,$(call listf_cc,$(USRCDIR)),uprog,$(UCFLAGS))
 +$(call add_files_cc,$(filter-out user/divzero.c,$(call listf_cc,$(USRCDIR))),uprog,$(UCFLAGS))
 +# The supplied divzero test checks ISA division, whose zero case is C UB.
 +# Preserve the actual DIV instruction without changing the test source.
 +$(call add_files_cc,user/divzero.c,uprog,$(UCFLAGS) -O0)
- 
- UOBJS	:= $(call read_packet,ulibs libs)
- 
-@@ -220,14 +223,14 @@
- 		-machine virt \
- 		-nographic \
- 		-bios default \
+@@ -158,0 +163,2 @@
++KSRCDIR += kern/cowcheck
++
+@@ -223 +229 @@
 -		-device loader,file=$(UCOREIMG),addr=0x80200000
 +		-kernel $(UCOREIMG)
- 
- debug: $(UCOREIMG) $(SWAPIMG) $(SFSIMG)
- 	$(V)$(QEMU) \
- 		-machine virt \
- 		-nographic \
- 		-bios default \
+@@ -230 +236 @@
 -		-device loader,file=$(UCOREIMG),addr=0x80200000\
 +		-kernel $(UCOREIMG)\
- 		-s -S
- 
- gdb:
+@@ -274,0 +281,4 @@
++.PHONY: grade-cow
++grade-cow:
++	python3 tools/grade_cow.py --qemu "$(QEMU)"
++
 --- original/kern/init/entry.S
-+++ lab5/code/kern/init/entry.S
-@@ -57,7 +57,10 @@
- boot_page_table_sv39:
-     # 0xffffffff_c0000000 map to 0x80000000 (1G)
-     # 前 511 个页表项均设置为 0 ，因此 V=0 ，意味着是空的(unmapped)
++++ final/kern/init/entry.S
+@@ -60 +60,4 @@
 -    .zero 8 * 511
 +    # Identity mapping until the first high-address jump after satp.
 +    .zero 8 * 2
 +    .quad (0x80000 << 10) | 0xcf
 +    .zero 8 * (511 - 3)
-     # 设置最后一个页表项，PPN=0x80000，标志位 VRWXAD 均为 1
-     .quad (0x80000 << 10) | 0xcf # VRWXAD
-     .global boot_hartid
 --- original/kern/mm/default_pmm.c
-+++ lab5/code/kern/mm/default_pmm.c
-@@ -3,7 +3,163 @@
- #include <string.h>
- #include <default_pmm.h>
- 
++++ final/kern/mm/default_pmm.c
+@@ -6 +6,157 @@
 -//lab2 请补充你在lab2中的代码
 +//lab2: 2414067 - reuse the Lab2/4 best-fit allocator.
 +free_area_t free_area;
@@ -216,13 +193,7 @@
 +    return nr_free;
 +}
 +
- 
- static void
- basic_check(void)
-@@ -125,3 +281,9 @@
-     assert(total == 0);
- }
- 
+@@ -127,0 +284,6 @@
 +
 +const struct pmm_manager default_pmm_manager = {
 +.name="default_pmm_manager", .init=best_fit_init, .init_memmap=best_fit_init_memmap,
@@ -230,60 +201,26 @@
 +.nr_free_pages=best_fit_nr_free_pages, .check=default_check,
 +};
 --- original/kern/mm/kmalloc.c
-+++ lab5/code/kern/mm/kmalloc.c
-@@ -76,6 +76,8 @@
- static slob_t arena = {.next = &arena, .units = 1};
- static slob_t *slobfree = &arena;
- static bigblock_t *bigblocks;
++++ final/kern/mm/kmalloc.c
+@@ -78,0 +79,2 @@
 +static size_t live_allocated;
 +unsigned int ksize(const void *block);
- 
- static void *__slob_get_free_pages(gfp_t gfp, int order)
- {
-@@ -89,7 +91,7 @@
- 
- static inline void __slob_free_pages(unsigned long kva, int order)
- {
+@@ -92 +94 @@
 -	free_pages(kva2page(kva), 1 << order);
 +	free_pages(kva2page((void *)kva), 1 << order);
- }
- 
- static void slob_free(void *b, int size);
-@@ -208,7 +210,7 @@
- size_t
- slob_allocated(void)
- {
+@@ -211 +213 @@
 -	return 0;
 +	return live_allocated;
- }
- 
- size_t
-@@ -217,10 +219,10 @@
- 	return slob_allocated();
- }
- 
+@@ -220 +222 @@
 -static int find_order(int size)
 +static int find_order(size_t size)
- {
- 	int order = 0;
+@@ -223 +225 @@
 -	for (; size > 4096; size >>= 1)
 +	for (size_t capacity = PAGE_SIZE; capacity < size; capacity <<= 1)
- 		order++;
- 	return order;
- }
-@@ -230,6 +232,8 @@
- 	slob_t *m;
- 	bigblock_t *bb;
- 	unsigned long flags;
+@@ -232,0 +235,2 @@
 +	if (size > ((size_t)PAGE_SIZE << KMALLOC_MAX_ORDER))
 +		return NULL;
- 
- 	if (size < PAGE_SIZE - SLOB_UNIT)
- 	{
-@@ -260,7 +264,13 @@
- void *
- kmalloc(size_t size)
- {
+@@ -263 +267,7 @@
 -	return __kmalloc(size, 0);
 +	unsigned long flags;
 +	spin_lock_irqsave(&slob_lock, flags);
@@ -292,23 +229,11 @@
 +		live_allocated += ksize(block);
 +	spin_unlock_irqrestore(&slob_lock, flags);
 +	return block;
- }
- 
- void kfree(void *block)
-@@ -270,6 +280,9 @@
- 
- 	if (!block)
- 		return;
+@@ -272,0 +283,3 @@
 +	spin_lock_irqsave(&slob_lock, flags);
 +	live_allocated -= ksize(block);
 +	spin_unlock_irqrestore(&slob_lock, flags);
- 
- 	if (!((unsigned long)block & (PAGE_SIZE - 1)))
- 	{
-@@ -315,3 +328,35 @@
- 
- 	return ((slob_t *)block - 1)->units * SLOB_UNIT;
- }
+@@ -317,0 +331,32 @@
 +
 +/* Return entirely unused physical pages from the small-object arena.
 + * This is invoked at process-reap boundaries, not while growing the arena. */
@@ -342,20 +267,16 @@
 +    spin_unlock_irqrestore(&slob_lock,flags);
 +}
 --- original/kern/mm/kmalloc.h
-+++ lab5/code/kern/mm/kmalloc.h
-@@ -11,5 +11,6 @@
- void kfree(void *objp);
- 
- size_t kallocated(void);
++++ final/kern/mm/kmalloc.h
+@@ -13,0 +14 @@
 +void kmalloc_trim(void);
- 
- #endif /* !__KERN_MM_KMALLOC_H__ */
+--- original/kern/mm/mmu.h
++++ final/kern/mm/mmu.h
+@@ -81,0 +82 @@
++#define PTE_COW  0x100 // Logically writable private page, temporarily shared read-only
 --- original/kern/mm/pmm.c
-+++ lab5/code/kern/mm/pmm.c
-@@ -87,7 +87,41 @@
-     return ret;
- }
- 
++++ final/kern/mm/pmm.c
+@@ -90 +90,35 @@
 -//lab2 请补充你在lab2中的代码
 +//lab2: 2414067
 +static void page_init(void)
@@ -392,13 +313,7 @@
 +            freemem, maxpa, (maxpa - freemem) / PGSIZE);
 +    init_memmap(pa2page(freemem), (maxpa - freemem) / PGSIZE);
 +}
- 
- // boot_map_segment - setup&enable the paging mechanism
- // parameters
-@@ -154,7 +188,14 @@
- 
-     check_pgdir();
- 
+@@ -157 +191,8 @@
 -    static_assert(KERNBASE % PTSIZE == 0 && KERNTOP % PTSIZE == 0);
 +    /* Replace the boot superpage by private 4 KiB kernel mappings. */
 +    boot_pgdir_va=boot_alloc_page();
@@ -408,36 +323,15 @@
 +                     PTE_R|PTE_W|PTE_X|PTE_A|PTE_D);
 +    write_csr(satp,((uint64_t)SATP_MODE_SV39<<60)|(boot_pgdir_pa>>PGSHIFT));
 +    flush_tlb();
- 
-     // now the basic virtual memory map(see memalyout.h) is established.
-     // check the correctness of the basic virtual memory map.
-@@ -183,7 +224,7 @@
-         set_page_ref(page, 1);
-         uintptr_t pa = page2pa(page);
-         memset(KADDR(pa), 0, PGSIZE);
+@@ -186 +227 @@
 -        *pdep1 = pte_create(page2ppn(page), PTE_U | PTE_V);
 +        *pdep1 = pte_create(page2ppn(page), PTE_V);
-     }
- 
-     pde_t *pdep0 = &((pde_t *)KADDR(PDE_ADDR(*pdep1)))[PDX0(la)];
-@@ -197,7 +238,7 @@
-         set_page_ref(page, 1);
-         uintptr_t pa = page2pa(page);
-         memset(KADDR(pa), 0, PGSIZE);
+@@ -200 +241 @@
 -        *pdep0 = pte_create(page2ppn(page), PTE_U | PTE_V);
 +        *pdep0 = pte_create(page2ppn(page), PTE_V);
-     }
-     return &((pte_t *)KADDR(PDE_ADDR(*pdep0)))[PTX(la)];
- }
-@@ -256,72 +297,101 @@
-     } while (start != 0 && start < end);
- }
- 
+@@ -258,0 +300 @@
 +/* Release empty private user tables, never the shared kernel tables. */
- void exit_range(pde_t *pgdir, uintptr_t start, uintptr_t end)
- {
-     assert(start % PGSIZE == 0 && end % PGSIZE == 0);
-     assert(USER_ACCESS(start, end));
+@@ -263,62 +305,103 @@
 -
 -    uintptr_t d1start, d0start;
 -    int free_pt, free_pd0;
@@ -532,7 +426,20 @@
 +        if (ptep==NULL) { start=ROUNDDOWN(start+PTSIZE,PTSIZE)-PGSIZE; continue; }
 +        if (!(*ptep & PTE_V)) continue;
 +        struct Page *src=pte2page(*ptep), *dst=src;
-+        uint32_t perm=*ptep & (PTE_R|PTE_W|PTE_X|PTE_U|PTE_A|PTE_D);
++        uint32_t perm=*ptep & (PTE_R|PTE_W|PTE_X|PTE_U|PTE_A|PTE_D|PTE_COW);
++#ifndef LAB5_EAGER_COPY
++        /* Fork publishes no child until all mappings are ready. Map the child
++         * first: if allocation fails, do not revoke this parent's write bit. */
++        if (!share) {
++            if (perm & (PTE_W|PTE_COW)) perm=(perm & ~PTE_W)|PTE_COW;
++            int ret=page_insert(to,src,start,perm);
++            if(ret!=0) return ret;
++            *ptep=pte_create(page2ppn(src),perm);
++            tlb_invalidate(from,start);
++            cow_counters.shared++;
++            continue;
++        }
++#endif
 +        if (!share) {
 +            if ((dst=alloc_page())==NULL) return -E_NO_MEM;
 +            memcpy(page2kva(dst),page2kva(src),PGSIZE);
@@ -590,22 +497,10 @@
 +    tlb_invalidate(pgdir, la);
 +    return 0;
 +}
- 
- 
- // invalidate a TLB entry, but only if the page tables being
-@@ -393,7 +463,7 @@
-     assert((ptep = get_pte(boot_pgdir_va, PGSIZE, 0)) != NULL);
-     assert(*ptep & PTE_U);
-     assert(*ptep & PTE_W);
+@@ -396 +479 @@
 -    assert(boot_pgdir_va[0] & PTE_U);
 +    assert(boot_pgdir_va[0] & PTE_V); // non-leaf U must be zero
-     assert(page_ref(p2) == 1);
- 
-     assert(page_insert(boot_pgdir_va, p1, PGSIZE, 0) == 0);
-@@ -521,3 +591,31 @@
-     }
-     return 0;
- }
+@@ -523,0 +607,28 @@
 +
 +/* The root is selected from satp so this also works for user processes. */
 +void print_pgdir(void)
@@ -635,19 +530,12 @@
 +    }
 +}
 --- original/kern/mm/vmm.c
-+++ lab5/code/kern/mm/vmm.c
-@@ -170,6 +170,7 @@
- int mm_map(struct mm_struct *mm, uintptr_t addr, size_t len, uint32_t vm_flags,
-            struct vma_struct **vma_store)
- {
++++ final/kern/mm/vmm.c
+@@ -38,0 +39 @@
++struct cow_counters cow_counters;
+@@ -172,0 +174 @@
 +    if (len==0 || addr>USERTOP || len>USERTOP-addr) return -E_INVAL;
-     uintptr_t start = ROUNDDOWN(addr, PGSIZE), end = ROUNDUP(addr + len, PGSIZE);
-     if (!USER_ACCESS(start, end))
-     {
-@@ -181,9 +182,10 @@
-     int ret = -E_INVAL;
- 
-     struct vma_struct *vma;
+@@ -184,3 +186,4 @@
 -    if ((vma = find_vma(mm, start)) != NULL && end > vma->vm_start)
 -    {
 -        goto out;
@@ -655,13 +543,7 @@
 +    while((le=list_next(le))!=head) {
 +        vma=le2vma(le,list_link);
 +        if (start < vma->vm_end && vma->vm_start < end) goto out;
-     }
-     ret = -E_NO_MEM;
- 
-@@ -202,7 +204,21 @@
-     return ret;
- }
- 
+@@ -205 +208,15 @@
 -//lab5 function3 YOUR CODE 
 +//lab5 function3 2412267
 +int dup_mmap(struct mm_struct *to, struct mm_struct *from)
@@ -678,13 +560,75 @@
 +    return 0;
 +}
 + 
- 
- 
- 
-@@ -330,34 +346,20 @@
- }
- bool user_mem_check(struct mm_struct *mm, uintptr_t addr, size_t len, bool write)
- {
+@@ -231,0 +249,5 @@
++    if(writable && mm!=NULL) {
++        for(uintptr_t pos=ROUNDDOWN((uintptr_t)src,PGSIZE);
++            pos<(uintptr_t)src+len;pos+=PGSIZE)
++            if(cow_resolve_write(mm,pos)!=0) return 0;
++    }
+@@ -242 +264,21 @@
+-    memcpy(dst, src, len);
++    if(mm==NULL) { memcpy(dst,src,len); return 1; }
++    bool flag;
++    local_intr_save(flag);
++    uintptr_t pos=(uintptr_t)dst;
++    const char *input=src;
++    size_t remaining=len;
++    while(remaining!=0) {
++        if(cow_resolve_write(mm,pos)!=0) {
++            local_intr_restore(flag);
++            return 0;
++        }
++        pte_t *pte=get_pte(mm->pgdir,pos,0);
++        size_t n=PGSIZE-PGOFF(pos);
++        if(n>remaining) n=remaining;
++        /* Resolve and then write the selected private physical page, never
++         * retain an alias to an old shared page across a COW transition. */
++        memcpy((char *)page2kva(pte2page(*pte))+PGOFF(pos),input,n);
++        pos+=n; input+=n; remaining-=n;
++        cow_counters.kernel_writes++;
++    }
++    local_intr_restore(flag);
+@@ -243,0 +286,33 @@
++}
++
++//lab5 Challenge COW: 2412267
++int cow_resolve_write(struct mm_struct *mm, uintptr_t addr)
++{
++    if(mm==NULL || !USER_ACCESS(addr,addr+1)) return -E_INVAL;
++    struct vma_struct *vma=find_vma(mm,addr);
++    if(vma==NULL || !(vma->vm_flags&VM_WRITE) ||
++       ((vma->vm_flags&VM_STACK) && addr<vma->vm_start+PGSIZE)) return -E_INVAL;
++    bool flag;
++    local_intr_save(flag);
++    pte_t *pte=get_pte(mm->pgdir,addr,0);
++    if(pte==NULL || (*pte&(PTE_V|PTE_U|PTE_R))!=(PTE_V|PTE_U|PTE_R)) {
++        local_intr_restore(flag); return -E_INVAL;
++    }
++    if(*pte&PTE_W) { local_intr_restore(flag); return 0; }
++    if(!(*pte&PTE_COW)) { local_intr_restore(flag); return -E_INVAL; }
++    struct Page *old=pte2page(*pte);
++    uint32_t perm=(*pte & (PTE_R|PTE_X|PTE_U|PTE_A|PTE_D))|PTE_W|PTE_A|PTE_D;
++    if(page_ref(old)==1) {
++        *pte=pte_create(page2ppn(old),perm);
++        tlb_invalidate(mm->pgdir,addr);
++        cow_counters.exclusive++;
++    } else {
++        struct Page *page=alloc_page();
++        if(page==NULL) { local_intr_restore(flag); return -E_NO_MEM; }
++        memcpy(page2kva(page),page2kva(old),PGSIZE);
++        int ret=page_insert(mm->pgdir,page,ROUNDDOWN(addr,PGSIZE),perm);
++        if(ret!=0) { free_page(page); local_intr_restore(flag); return ret; }
++        cow_counters.copied++;
++    }
++    local_intr_restore(flag);
++    return 0;
+@@ -250,0 +326,4 @@
++#ifdef LAB5_COW_TEST
++    extern void cow_selftest(void);
++    cow_selftest();
++#endif
+@@ -333,31 +412,17 @@
 -    if (mm != NULL)
 -    {
 -        if (!USER_ACCESS(addr, addr + len))
@@ -726,27 +670,26 @@
 +        if(write && (v->vm_flags&VM_STACK) && pos<v->vm_start+PGSIZE) return 0;
 +        pte_t *pte=get_pte(mm->pgdir,pos,0);
 +        if(pte==NULL || (*pte&(PTE_V|PTE_U))!=(PTE_V|PTE_U) ||
-+           !(*pte&(write?PTE_W:PTE_R))) return 0;
++           (write ? !(*pte&(PTE_W|PTE_COW)) : !(*pte&PTE_R))) return 0;
 +        uintptr_t next=ROUNDDOWN(pos,PGSIZE)+PGSIZE;
 +        pos=next<end?next:end;
 +    }
 +    return 1;
 +}
+--- original/kern/mm/vmm.h
++++ final/kern/mm/vmm.h
+@@ -64,0 +65,5 @@
++int cow_resolve_write(struct mm_struct *mm, uintptr_t addr);
++struct cow_counters {
++    size_t shared, copied, exclusive, user_faults, kernel_writes;
++};
++extern struct cow_counters cow_counters;
 --- original/kern/process/proc.c
-+++ lab5/code/kern/process/proc.c
-@@ -2,6 +2,8 @@
- #include <kmalloc.h>
- #include <string.h>
- #include <sync.h>
++++ final/kern/process/proc.c
+@@ -4,0 +5,2 @@
 +#include <riscv.h>
 +#include <sbi.h>
- #include <pmm.h>
- #include <error.h>
- #include <sched.h>
-@@ -82,9 +84,41 @@
- void forkrets(struct trapframe *tf);
- void switch_to(struct context *from, struct context *to);
- 
+@@ -85,3 +87,35 @@
 -//lab4 请补充你在lab4中的代码
 -
 -//lab5 function2 YOUR CODE update alloc_proc
@@ -785,24 +728,12 @@
 +    return proc;
 +}
 +
- 
- 
- // set_proc_name - set the name of proc
-@@ -92,7 +126,9 @@
- set_proc_name(struct proc_struct *proc, const char *name)
- {
-     memset(proc->name, 0, sizeof(proc->name));
+@@ -95 +129,3 @@
 -    return memcpy(proc->name, name, PROC_NAME_LEN);
 +    size_t n=strnlen(name,PROC_NAME_LEN);
 +    memcpy(proc->name,name,n);
 +    return proc->name;
- }
- 
- // get_proc_name - get the name of proc
-@@ -228,7 +264,18 @@
-     return NULL;
- }
- 
+@@ -231 +267,12 @@
 -//lab5 function2 YOUR CODE update kernel_thread
 +//lab5 function2 2412267 update kernel_thread
 +int kernel_thread(int (*fn)(void *), void *arg, uint32_t clone_flags)
@@ -816,13 +747,7 @@
 +    return do_fork(clone_flags|CLONE_VM,0,&tf);
 +}
 +
- 
- 
- // setup_kstack - alloc pages with size KSTACKPAGE as process kernel stack
-@@ -274,17 +321,251 @@
-     free_page(kva2page(mm->pgdir));
- }
- 
+@@ -277,11 +324,249 @@
 -//lab5 function3 YOUR CODE update copy_mm
 -
 -
@@ -985,7 +910,11 @@
 +            }
 +        }
 +        if(child!=NULL) {
-+            if(code_store!=NULL) *code_store=child->exit_code;
++            if(code_store!=NULL && !copy_to_user(current->mm,code_store,
++                                                &child->exit_code,sizeof(int))) {
++                local_intr_restore(intr_flag);
++                return -E_INVAL;
++            }
 +            unhash_proc(child); remove_links(child);
 +            put_kstack(child); kfree(child);
 +            kmalloc_trim();
@@ -1079,13 +1008,7 @@
 +    return ret;
 +}
 +
- 
- 
- #define __KERNEL_EXECVE(name, binary, size) ({           \
-@@ -308,7 +589,68 @@
- #define KERNEL_EXECVE2(x, xstart, xsize) __KERNEL_EXECVE2(x, xstart, xsize)
- 
- 
+@@ -311,4 +596,75 @@
 -//lab5 function2 YOUR CODE
 -
 -
@@ -1120,6 +1043,9 @@
 +{
 +    kmalloc_trim();
 +    size_t free_before=nr_free_pages(), heap_before=kallocated();
++#ifdef LAB5_COW_TEST
++    memset(&cow_counters,0,sizeof(cow_counters));
++#endif
 +    int pid=kernel_thread(user_main,NULL,0);
 +    assert(pid>0);
 +    while(do_wait(0,NULL)==0) schedule();
@@ -1127,6 +1053,13 @@
 +    assert(nr_process==2);
 +    cprintf("all user-mode processes have quit.\n");
 +    assert(nr_free_pages()==free_before && kallocated()==heap_before);
++#ifdef LAB5_COW_TEST
++    assert(cow_counters.shared>0 && cow_counters.copied>0 &&
++           cow_counters.user_faults>0 && cow_counters.kernel_writes>0);
++    cprintf("COW runtime: shared=%lu copied=%lu exclusive=%lu user_faults=%lu kernel_writes=%lu\n",
++            cow_counters.shared,cow_counters.copied,cow_counters.exclusive,
++            cow_counters.user_faults,cow_counters.kernel_writes);
++#endif
 +    cprintf("init check memory pass.\n");
 +    sbi_shutdown();
 +    for(;;) ;
@@ -1156,11 +1089,10 @@
 +
 +
 --- original/kern/process/switch.S
-+++ lab5/code/kern/process/switch.S
-@@ -1,3 +1,50 @@
++++ final/kern/process/switch.S
+@@ -0,0 +1 @@
 +//LAB4 function3 2411520
- #include <riscv.h>
- 
+@@ -3 +4,47 @@
 -//lab4 请补充你在lab4中的代码
 +/*
 + * switch_to - 保存 from 的上下文，恢复 to 的上下文
@@ -1210,11 +1142,8 @@
 +    # 返回到 to->ra：新线程第一次是 forkret，老线程是 switch_to 的调用点
 +    ret
 --- original/kern/schedule/sched.c
-+++ lab5/code/kern/schedule/sched.c
-@@ -23,4 +23,45 @@
-     local_intr_restore(intr_flag);
- }
- 
++++ final/kern/schedule/sched.c
+@@ -26 +26,42 @@
 -//lab4 请补充你在lab4中的代码
 +//lab4: 2411520
 +void schedule(void)
@@ -1259,14 +1188,10 @@
 +    local_intr_restore(intr_flag);
 +}
 --- original/kern/syscall/syscall.c
-+++ lab5/code/kern/syscall/syscall.c
-@@ -5,20 +5,37 @@
- #include <stdio.h>
- #include <pmm.h>
- #include <assert.h>
++++ final/kern/syscall/syscall.c
+@@ -7,0 +8 @@
 +#include <error.h>
- 
- 
+@@ -9,0 +11,15 @@
 +//lab5 function1 2412267
 +static int sys_exit(uint64_t a[]) { return do_exit((int)a[0]); }
 +static int sys_fork(uint64_t a[]) {
@@ -1282,7 +1207,7 @@
 +static int sys_putc(uint64_t a[]) { cputchar((int)a[0]); return 0; }
 +static int sys_pgdir(uint64_t a[]) { print_pgdir(); return 0; }
 +
- static int (*syscalls[])(uint64_t arg[]) = {
+@@ -11,9 +27,3 @@
 -    [SYS_exit]              sys_exit,
 -    [SYS_fork]              sys_fork,
 -    [SYS_wait]              sys_wait,
@@ -1295,9 +1220,9 @@
 +    [SYS_exit]=sys_exit, [SYS_fork]=sys_fork, [SYS_wait]=sys_wait,
 +    [SYS_exec]=sys_exec, [SYS_yield]=sys_yield, [SYS_kill]=sys_kill,
 +    [SYS_getpid]=sys_getpid, [SYS_putc]=sys_putc, [SYS_pgdir]=sys_pgdir,
- };
+@@ -20,0 +31 @@
 +#define NUM_SYSCALLS (sizeof(syscalls)/sizeof(syscalls[0]))
- 
+@@ -22,3 +33,9 @@
 -#define NUM_SYSCALLS        ((sizeof(syscalls)) / (sizeof(syscalls[0])))
 -
 -//lab5 function1 YOUR CODE
@@ -1311,11 +1236,8 @@
 +    tf->gpr.a0=(intptr_t)ret;
 +}
 --- original/kern/trap/trap.c
-+++ lab5/code/kern/trap/trap.c
-@@ -95,9 +95,41 @@
- 
- extern struct mm_struct *check_mm_struct;
- 
++++ final/kern/trap/trap.c
+@@ -98 +98,14 @@
 -//lab3 请补充你在lab3中的代码
 +//lab3: 2411520 - timers now request scheduling, never shut down active users.
 +void interrupt_handler(struct trapframe *tf)
@@ -1331,13 +1253,22 @@
 +        print_trapframe(tf);
 +    }
 +}
- 
+@@ -100 +113,29 @@
 -//lab5 function1 YOUR CODE update exception_handler
 +
 +//lab5 function1 2412267 update exception_handler
 +void exception_handler(struct trapframe *tf)
 +{
 +    switch(tf->cause) {
++    case CAUSE_STORE_PAGE_FAULT:
++        if(current!=NULL && !trap_in_kernel(tf) &&
++           cow_resolve_write(current->mm,tf->tval)==0) {
++            cow_counters.user_faults++;
++            return; /* Retry the same store, do not advance epc. */
++        }
++        if(current!=NULL && !trap_in_kernel(tf)) do_exit(-E_KILLED);
++        print_trapframe(tf);
++        panic("unhandled kernel store fault");
 +    case CAUSE_USER_ECALL:
 +        tf->epc+=4;
 +        syscall();
@@ -1353,15 +1284,9 @@
 +    }
 +}
 +
- 
- 
- static inline void trap_dispatch(struct trapframe *tf)
 --- original/kern/trap/trapentry.S
-+++ lab5/code/kern/trap/trapentry.S
-@@ -67,14 +67,60 @@
- 
-     .macro RESTORE_ALL
- 
++++ final/kern/trap/trapentry.S
+@@ -70 +70,45 @@
 -    #lab3：填写你在lab3中实现的代码，并进行修改补充
 +    #lab3 / lab5 function1: 2412267 - restore either S or U context.
 +    LOAD s0, 32*REGBYTES(sp)
@@ -1408,25 +1333,14 @@
 +    LOAD x30, 30*REGBYTES(sp)
 +    LOAD x31, 31*REGBYTES(sp)
 +    LOAD x2, 2*REGBYTES(sp)
-     .endm
- 
-     .globl __alltraps
- __alltraps:
-     SAVE_ALL
- 
+@@ -77 +121,3 @@
 -    #lab3:填写你在lab3中实现的代码
 +    #lab3: 2414067
 +    mv a0, sp
 +    call trap
-     # sp should be the same as before "jal trap"
- 
-     .globl __trapret
 --- original/tools/grade.sh
-+++ lab5/code/tools/grade.sh
-@@ -156,6 +156,20 @@
-         $gdb -batch -nx -x $gdb_in > /dev/null 2>&1
- 
-         kill $pid > /dev/null 2>&1
++++ final/tools/grade.sh
+@@ -158,0 +159,14 @@
 +    else
 +        # Native Windows toolchains may not provide a RISC-V GDB. In that
 +        # mode require the guest to actually finish, with a bounded timeout.
@@ -1441,35 +1355,19 @@
 +            exit 1
 +        fi
 +        wait "$pid" || exit 1
-     fi
- }
- 
-@@ -312,10 +326,10 @@
- swapimg=$(make_print swapimg)
- 
- ## set default qemu-options
+@@ -315 +329 @@
 -qemuopts="-machine virt -nographic -bios default -device loader,file=bin/ucore.img,addr=0x80200000"
 +qemuopts="-machine virt -nographic -bios default -kernel bin/ucore.img"
- 
- ## set break-function, default is readline
+@@ -318 +332 @@
 -brkfun=readline
 +brkfun=${GRADE_BRKFUN-readline}
- 
- default_check() {
-     pts=7
-@@ -440,4 +454,4 @@
-     ! - 'wait got too many'                                     \
-     ! - 'user panic at .*'
- 
+@@ -443 +457 @@
 -show_final+show_final
 --- original/user/libs/syscall.c
-+++ lab5/code/user/libs/syscall.c
-@@ -1,73 +1,31 @@
- #include <defs.h>
- #include <unistd.h>
++++ final/user/libs/syscall.c
+@@ -3 +2,0 @@
 -#include <stdarg.h>
- #include <syscall.h>
- 
+@@ -6 +5,22 @@
 -#define MAX_ARGS            5
 +/* Fixed-width RV64 operands avoid variadic reads past the provided arguments
 + * and the skeleton's eight-byte store into a four-byte int. */
@@ -1493,7 +1391,7 @@
 +int sys_getpid(void) { return syscall(SYS_getpid,0,0,0,0,0); }
 +int sys_putc(int64_t c) { return syscall(SYS_putc,c,0,0,0,0); }
 +int sys_pgdir(void) { return syscall(SYS_pgdir,0,0,0,0,0); }
- 
+@@ -8,24 +28,3 @@
 -static inline int
 -syscall(int64_t num, ...) {
 -    va_list ap;
@@ -1521,7 +1419,7 @@
 +int sys_exec(const char *name, size_t len, unsigned char *binary, size_t size)
 +{
 +    return syscall(SYS_exec,(uintptr_t)name,len,(uintptr_t)binary,size,0);
- }
+@@ -33,41 +31,0 @@
 -
 -int
 -sys_exit(int64_t error_code) {
@@ -1564,41 +1462,20 @@
 -}
 -
 --- original/user/libs/syscall.h
-+++ lab5/code/user/libs/syscall.h
-@@ -4,6 +4,7 @@
- int sys_exit(int64_t error_code);
- int sys_fork(void);
- int sys_wait(int64_t pid, int *store);
++++ final/user/libs/syscall.h
+@@ -6,0 +7 @@
 +int sys_exec(const char *name, size_t len, unsigned char *binary, size_t size);
- int sys_yield(void);
- int sys_kill(int64_t pid);
- int sys_getpid(void);
 --- original/user/libs/ulib.c
-+++ lab5/code/user/libs/ulib.c
-@@ -2,6 +2,7 @@
- #include <syscall.h>
- #include <stdio.h>
- #include <ulib.h>
++++ final/user/libs/ulib.c
+@@ -4,0 +5 @@
 +#include <string.h>
- 
- void
- exit(int error_code) {
-@@ -46,3 +47,8 @@
-     sys_pgdir();
- }
- 
+@@ -48,0 +50,5 @@
 +
 +int exec(const char *name, unsigned char *binary, size_t size)
 +{
 +    return sys_exec(name,strlen(name),binary,size);
 +}
 --- original/user/libs/ulib.h
-+++ lab5/code/user/libs/ulib.h
-@@ -25,6 +25,7 @@
- 
- void __noreturn exit(int error_code);
- int fork(void);
++++ final/user/libs/ulib.h
+@@ -27,0 +28 @@
 +int exec(const char *name, unsigned char *binary, size_t size);
- int wait(void);
- int waitpid(int pid, int *store);
- void yield(void);

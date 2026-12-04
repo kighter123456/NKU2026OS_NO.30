@@ -36,6 +36,7 @@
 
 static void check_vmm(void);
 static void check_vma_struct(void);
+struct cow_counters cow_counters;
 
 // mm_create -  alloc a mm_struct & initialize it.
 struct mm_struct *
@@ -245,6 +246,11 @@ bool copy_from_user(struct mm_struct *mm, void *dst, const void *src, size_t len
     {
         return 0;
     }
+    if(writable && mm!=NULL) {
+        for(uintptr_t pos=ROUNDDOWN((uintptr_t)src,PGSIZE);
+            pos<(uintptr_t)src+len;pos+=PGSIZE)
+            if(cow_resolve_write(mm,pos)!=0) return 0;
+    }
     memcpy(dst, src, len);
     return 1;
 }
@@ -255,8 +261,61 @@ bool copy_to_user(struct mm_struct *mm, void *dst, const void *src, size_t len)
     {
         return 0;
     }
-    memcpy(dst, src, len);
+    if(mm==NULL) { memcpy(dst,src,len); return 1; }
+    bool flag;
+    local_intr_save(flag);
+    uintptr_t pos=(uintptr_t)dst;
+    const char *input=src;
+    size_t remaining=len;
+    while(remaining!=0) {
+        if(cow_resolve_write(mm,pos)!=0) {
+            local_intr_restore(flag);
+            return 0;
+        }
+        pte_t *pte=get_pte(mm->pgdir,pos,0);
+        size_t n=PGSIZE-PGOFF(pos);
+        if(n>remaining) n=remaining;
+        /* Resolve and then write the selected private physical page, never
+         * retain an alias to an old shared page across a COW transition. */
+        memcpy((char *)page2kva(pte2page(*pte))+PGOFF(pos),input,n);
+        pos+=n; input+=n; remaining-=n;
+        cow_counters.kernel_writes++;
+    }
+    local_intr_restore(flag);
     return 1;
+}
+
+//lab5 Challenge COW: 2412267
+int cow_resolve_write(struct mm_struct *mm, uintptr_t addr)
+{
+    if(mm==NULL || !USER_ACCESS(addr,addr+1)) return -E_INVAL;
+    struct vma_struct *vma=find_vma(mm,addr);
+    if(vma==NULL || !(vma->vm_flags&VM_WRITE) ||
+       ((vma->vm_flags&VM_STACK) && addr<vma->vm_start+PGSIZE)) return -E_INVAL;
+    bool flag;
+    local_intr_save(flag);
+    pte_t *pte=get_pte(mm->pgdir,addr,0);
+    if(pte==NULL || (*pte&(PTE_V|PTE_U|PTE_R))!=(PTE_V|PTE_U|PTE_R)) {
+        local_intr_restore(flag); return -E_INVAL;
+    }
+    if(*pte&PTE_W) { local_intr_restore(flag); return 0; }
+    if(!(*pte&PTE_COW)) { local_intr_restore(flag); return -E_INVAL; }
+    struct Page *old=pte2page(*pte);
+    uint32_t perm=(*pte & (PTE_R|PTE_X|PTE_U|PTE_A|PTE_D))|PTE_W|PTE_A|PTE_D;
+    if(page_ref(old)==1) {
+        *pte=pte_create(page2ppn(old),perm);
+        tlb_invalidate(mm->pgdir,addr);
+        cow_counters.exclusive++;
+    } else {
+        struct Page *page=alloc_page();
+        if(page==NULL) { local_intr_restore(flag); return -E_NO_MEM; }
+        memcpy(page2kva(page),page2kva(old),PGSIZE);
+        int ret=page_insert(mm->pgdir,page,ROUNDDOWN(addr,PGSIZE),perm);
+        if(ret!=0) { free_page(page); local_intr_restore(flag); return ret; }
+        cow_counters.copied++;
+    }
+    local_intr_restore(flag);
+    return 0;
 }
 
 // vmm_init - initialize virtual memory management
@@ -264,6 +323,10 @@ bool copy_to_user(struct mm_struct *mm, void *dst, const void *src, size_t len)
 void vmm_init(void)
 {
     check_vmm();
+#ifdef LAB5_COW_TEST
+    extern void cow_selftest(void);
+    cow_selftest();
+#endif
 }
 
 // check_vmm - check correctness of vmm
@@ -357,7 +420,7 @@ bool user_mem_check(struct mm_struct *mm, uintptr_t addr, size_t len, bool write
         if(write && (v->vm_flags&VM_STACK) && pos<v->vm_start+PGSIZE) return 0;
         pte_t *pte=get_pte(mm->pgdir,pos,0);
         if(pte==NULL || (*pte&(PTE_V|PTE_U))!=(PTE_V|PTE_U) ||
-           !(*pte&(write?PTE_W:PTE_R))) return 0;
+           (write ? !(*pte&(PTE_W|PTE_COW)) : !(*pte&PTE_R))) return 0;
         uintptr_t next=ROUNDDOWN(pos,PGSIZE)+PGSIZE;
         pos=next<end?next:end;
     }

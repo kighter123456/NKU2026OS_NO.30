@@ -4,7 +4,7 @@
     {
       "file": "Makefile",
       "original_sha256": "e5d0df9c8d61fab555c743a6dba2d6da75e1074f663406c8b636857cb7a0f386",
-      "final_sha256": "9d3761b340ed9d4797bcc7082080fd190655af311181b22c03546f2773cd8a6d"
+      "final_sha256": "b491b3d13110856184ccd4f6175ead0f1f60a0e44b7a5a8939831e5e81c569f4"
     },
     {
       "file": "kern/init/entry.S",
@@ -27,19 +27,29 @@
       "final_sha256": "18ee606b4dc3e9c4a3d6667669c28b8ec518033c713fb926b081af1dbe55a7d5"
     },
     {
+      "file": "kern/mm/mmu.h",
+      "original_sha256": "1f9d478198a5501fb0c8d6496726b8254b52b6d30bd8b303bb48660782ed4247",
+      "final_sha256": "2e3acadd6f640fb1ddc9c3b012fa234cbb0d10365c3805c619a9d8ae457f1283"
+    },
+    {
       "file": "kern/mm/pmm.c",
       "original_sha256": "ea1f00c48dac968f915d51fb559088bf1c7b0fd257d3579edabeb1b1546aab34",
-      "final_sha256": "2965a93a479831cac480c8421e999da4b61a7c4f2f2c701ae3ce13d26e52fdfd"
+      "final_sha256": "b47b03deee05b284699889e74e9e5c2d048057b5f1df63d4c308f1348f87984d"
     },
     {
       "file": "kern/mm/vmm.c",
       "original_sha256": "cb770dc1ad5102d8afa653cb80f3ef3d77aff7863ac4f0b4ca5f3d97a09c74cb",
-      "final_sha256": "1ef824787580a8ce1ef43963e4066e1dac06c53ab7a7e2c52d259fb47ccd64e7"
+      "final_sha256": "760bcacdeb40271681deb2fac42e46f11553050eb9745840fdffd8aabccef7cc"
+    },
+    {
+      "file": "kern/mm/vmm.h",
+      "original_sha256": "adc2c3b7695c41574c0f6d3c4b14ac48d75092321537c43ad081ebe4f7664f87",
+      "final_sha256": "a67d74da4eccfaeef3a19d17b7bbb6398acee113bae3e17932e361f164e24282"
     },
     {
       "file": "kern/process/proc.c",
       "original_sha256": "e87c7e3fc074185278fdb13a2fd80c560eb22c81ea7737144167948493461f09",
-      "final_sha256": "3ca4519656be056241fc5e3c2d70140185678bd172d3ae89bd6fdc259eaf1cab"
+      "final_sha256": "046434dee78667292e4222d73df0c5fb7c3767a429b6e4eed71f5d2409c4661a"
     },
     {
       "file": "kern/process/switch.S",
@@ -59,7 +69,7 @@
     {
       "file": "kern/trap/trap.c",
       "original_sha256": "20d96c6e5089c644261e7d2463d0a69fc164048ee6e3cc3eebad33d2dfae0226",
-      "final_sha256": "fa92be22643276c591082634718eda60de8efa76115242daab146e7b69361806"
+      "final_sha256": "dfd1fd02f83c7e9acdfa2d6bbe1c42f6dd22947b5997098d20a0a7ccf39e6b96"
     },
     {
       "file": "kern/trap/trapentry.S",
@@ -91,5 +101,36 @@
       "original_sha256": "0b0d97a484c8b50978e62abee4ed99a12bb41d2784befbf2a3e453188a993eb1",
       "final_sha256": "01511bd5ee96644e2eca235400cfd9aa3b9e54ff873472fa78aaf99c20f3b6ee"
     }
-  ]
+  ],
+  "added_files": [
+    {
+      "file": "kern/cowcheck/cowcheck.c",
+      "sha256": "dc7eebb1d30f953cd91c1932c754a8cbfa7c8e5680f242418dddbc549cb12276"
+    },
+    {
+      "file": "tools/dual_gdb_ecall.py",
+      "sha256": "d443d9785f4619e4283ef0fad6484b3e7aa8daa95741493571fe1d0608d88e29"
+    },
+    {
+      "file": "tools/grade_cow.py",
+      "sha256": "bf6bfef9368cd5e162307532186369b7c277bdc0d1464b9b717df8f13d4855b3"
+    },
+    {
+      "file": "tools/guest_ecall.py",
+      "sha256": "9e7dcab11eabd7e40351885384b10578387df42b5cdd919eb2edbb1cf63b5c1b"
+    },
+    {
+      "file": "tools/qemu_ecall_host.py",
+      "sha256": "7de8349c3268d024f4b0e1258c030b59dad3bd03bcb59dd627109f0af80ca7cc"
+    },
+    {
+      "file": "user/cowtest.c",
+      "sha256": "d66268e1ac2f2d851d0179515da4766ab5c9320066331930a552ce4ffcc4cf4a"
+    },
+    {
+      "file": "实验报告.md",
+      "sha256": "e0e6a16b51888ba704a360adb039fd951c4824046238747f0e1ca1d35d1cf8f9"
+    }
+  ],
+  "authorization": "User explicitly approved independent COW tests; original test files preserved."
 }

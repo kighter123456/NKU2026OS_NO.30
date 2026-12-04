@@ -21,6 +21,7 @@
 + cc kern/process/switch.S
 + cc kern/schedule/sched.c
 + cc kern/syscall/syscall.c
++ cc kern/cowcheck/cowcheck.c
 + cc libs/hash.c
 + cc libs/printfmt.c
 + cc libs/rand.c
@@ -33,6 +34,7 @@
 + cc user/libs/ulib.c
 + cc user/libs/umain.c
 + cc user/badsegment.c
++ cc user/cowtest.c
 + cc user/exit.c
 + cc user/faultread.c
 + cc user/faultreadkernel.c

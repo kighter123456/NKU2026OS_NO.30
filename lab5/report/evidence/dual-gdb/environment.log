@@ -1,0 +1,25 @@
+Linux  6.6.87.2-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Thu Jun  5 18:30:46 UTC 2025 x86_64 x86_64 x86_64 GNU/Linux
+PRETTY_NAME="Ubuntu 22.04.1 LTS"
+NAME="Ubuntu"
+VERSION_ID="22.04"
+VERSION="22.04.1 LTS (Jammy Jellyfish)"
+VERSION_CODENAME=jammy
+ID=ubuntu
+ID_LIKE=debian
+HOME_URL="https://www.ubuntu.com/"
+SUPPORT_URL="https://help.ubuntu.com/"
+BUG_REPORT_URL="https://bugs.launchpad.net/ubuntu/"
+PRIVACY_POLICY_URL="https://www.ubuntu.com/legal/terms-and-policies/privacy-policy"
+UBUNTU_CODENAME=jammy
+riscv64-unknown-elf-gcc () 10.2.0
+GNU gdb (Ubuntu 12.1-0ubuntu1~22.04.2) 12.1
+GNU gdb (Ubuntu 12.1-0ubuntu1~22.04.2) 12.1
+QEMU emulator version 6.2.0
+7b6137bc444ef580e72f37db12dc3c804617fa7a6ad5d10402888b49bf00d24e  bin/kernel
+d443d9785f4619e4283ef0fad6484b3e7aa8daa95741493571fe1d0608d88e29  tools/dual_gdb_ecall.py
+9e7dcab11eabd7e40351885384b10578387df42b5cdd919eb2edbb1cf63b5c1b  tools/guest_ecall.py
+7de8349c3268d024f4b0e1258c030b59dad3bd03bcb59dd627109f0af80ca7cc  tools/qemu_ecall_host.py
+b47b03deee05b284699889e74e9e5c2d048057b5f1df63d4c308f1348f87984d  kern/mm/pmm.c
+760bcacdeb40271681deb2fac42e46f11553050eb9745840fdffd8aabccef7cc  kern/mm/vmm.c
+046434dee78667292e4222d73df0c5fb7c3767a429b6e4eed71f5d2409c4661a  kern/process/proc.c
+dfd1fd02f83c7e9acdfa2d6bbe1c42f6dd22947b5997098d20a0a7ccf39e6b96  kern/trap/trap.c

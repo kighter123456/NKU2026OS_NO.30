@@ -1,0 +1,24 @@
+{
+  "date": "2026-12-05",
+  "original_grade": "130/130",
+  "cow_independent_checks": {
+    "qemu_exited_normally": true,
+    "kernel_state_and_oom_checks": true,
+    "real_user_write_faults": true,
+    "nested_fork_isolation": true,
+    "kernel_wait_copyout": true,
+    "parent_first_write": true,
+    "cross_page_kernel_write": true,
+    "genuine_readonly_protection": true,
+    "all_resources_reclaimed": true,
+    "no_kernel_panic": true
+  },
+  "original_test_files_unchanged": 18,
+  "debug_source_hashes_match": 7,
+  "dual_gdb": "guest, host, and QEMU checks passed",
+  "extra_original_cases": [
+    "forktree",
+    "waitkill"
+  ],
+  "default_image": "hello; normal exit and memory recovery passed"
+}

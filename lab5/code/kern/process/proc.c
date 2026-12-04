@@ -472,7 +472,11 @@ int do_wait(int pid, int *code_store)
             }
         }
         if(child!=NULL) {
-            if(code_store!=NULL) *code_store=child->exit_code;
+            if(code_store!=NULL && !copy_to_user(current->mm,code_store,
+                                                &child->exit_code,sizeof(int))) {
+                local_intr_restore(intr_flag);
+                return -E_INVAL;
+            }
             unhash_proc(child); remove_links(child);
             put_kstack(child); kfree(child);
             kmalloc_trim();
@@ -619,6 +623,9 @@ static int init_main(void *arg)
 {
     kmalloc_trim();
     size_t free_before=nr_free_pages(), heap_before=kallocated();
+#ifdef LAB5_COW_TEST
+    memset(&cow_counters,0,sizeof(cow_counters));
+#endif
     int pid=kernel_thread(user_main,NULL,0);
     assert(pid>0);
     while(do_wait(0,NULL)==0) schedule();
@@ -626,6 +633,13 @@ static int init_main(void *arg)
     assert(nr_process==2);
     cprintf("all user-mode processes have quit.\n");
     assert(nr_free_pages()==free_before && kallocated()==heap_before);
+#ifdef LAB5_COW_TEST
+    assert(cow_counters.shared>0 && cow_counters.copied>0 &&
+           cow_counters.user_faults>0 && cow_counters.kernel_writes>0);
+    cprintf("COW runtime: shared=%lu copied=%lu exclusive=%lu user_faults=%lu kernel_writes=%lu\n",
+            cow_counters.shared,cow_counters.copied,cow_counters.exclusive,
+            cow_counters.user_faults,cow_counters.kernel_writes);
+#endif
     cprintf("init check memory pass.\n");
     sbi_shutdown();
     for(;;) ;

@@ -36,7 +36,8 @@ CC		:= $(GCCPREFIX)gcc
 CFLAGS  := -mcmodel=medany -O2 -std=gnu99 -Wno-unused
 CFLAGS	+= -fno-builtin -Wall -nostdinc $(DEFS)
 CFLAGS	+= -fno-stack-protector -ffunction-sections -fdata-sections
-CFLAGS	+= -g -march=rv64imac_zicsr_zifencei -mabi=lp64 -msmall-data-limit=0 -mno-relax
+RISCV_ARCH ?= rv64imac_zicsr_zifencei
+CFLAGS	+= -g -march=$(RISCV_ARCH) -mabi=lp64 -msmall-data-limit=0 -mno-relax
 CTYPE	:= c S
 
 LD      := $(GCCPREFIX)ld
@@ -159,6 +160,8 @@ KSRCDIR		+= kern/init \
 			   kern/schedule \
 			   kern/syscall
 
+KSRCDIR += kern/cowcheck
+
 KCFLAGS		+= $(addprefix -I,$(KINCLUDE))
 
 $(call add_files_cc,$(call listf_cc,$(KSRCDIR)),kernel,$(KCFLAGS))
@@ -274,6 +277,10 @@ grade:
 	$(V)python3 tools/inject.py $(GRADE_TMP)
 	$(V)cd $(GRADE_TMP) && $(SH) tools/grade.sh
 	$(V)$(RM) -rf $(GRADE_TMP)
+
+.PHONY: grade-cow
+grade-cow:
+	python3 tools/grade_cow.py --qemu "$(QEMU)"
 
 touch:
 	$(V)$(foreach f,$(TOUCH_FILES),$(TOUCH) $(f))

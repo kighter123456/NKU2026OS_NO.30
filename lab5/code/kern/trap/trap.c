@@ -115,6 +115,15 @@ void interrupt_handler(struct trapframe *tf)
 void exception_handler(struct trapframe *tf)
 {
     switch(tf->cause) {
+    case CAUSE_STORE_PAGE_FAULT:
+        if(current!=NULL && !trap_in_kernel(tf) &&
+           cow_resolve_write(current->mm,tf->tval)==0) {
+            cow_counters.user_faults++;
+            return; /* Retry the same store, do not advance epc. */
+        }
+        if(current!=NULL && !trap_in_kernel(tf)) do_exit(-E_KILLED);
+        print_trapframe(tf);
+        panic("unhandled kernel store fault");
     case CAUSE_USER_ECALL:
         tf->epc+=4;
         syscall();

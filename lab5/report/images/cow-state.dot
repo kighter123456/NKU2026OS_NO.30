@@ -1,0 +1,23 @@
+digraph COW {
+  graph [rankdir=LR, bgcolor="white", pad="0.35", nodesep="0.45", ranksep="0.9", fontname="Microsoft YaHei", fontsize=18, label="Lab5 COW：单个私有页的状态转换", labelloc=t];
+  node [shape=box, style="rounded,filled", color="#94a3b8", fillcolor="#eff6ff", fontname="Microsoft YaHei", fontsize=13, margin="0.15,0.12"];
+  edge [fontname="Microsoft YaHei", fontsize=11, color="#475569"];
+  own [label="独占可写\nW=1, COW=0, ref=1"];
+  shared [label="共享待写复制\nW=0, COW=1, ref>=2",fillcolor="#fff7ed"];
+  lone [label="只剩一个引用的 COW\nW=0, COW=1, ref=1",fillcolor="#fff7ed"];
+  split [label="写入方取得新物理页\n复制 4096 字节\n新页 W=1, COW=0, ref=1",fillcolor="#dcfce7"];
+  ro [label="真正只读\nW=0, COW=0\n共享也不授予写权限",fillcolor="#f1f5f9"];
+  deny [label="拒绝写入\n用户故障结束进程\n内核 copyout 返回失败",fillcolor="#fee2e2"];
+  gone [label="最后映射撤销\nref=0，回收物理页",fillcolor="#f1f5f9"];
+  own -> shared [label="fork：父子撤 W，设置 COW"];
+  shared -> shared [label="再次 fork：ref+1"];
+  shared -> split [label="用户写故障 / 内核 copyout"];
+  split -> own [label="写入方继续"];
+  shared -> lone [label="其他映射退出或分离"];
+  lone -> own [label="写入：原地加 W、清 COW\n无需复制"];
+  shared -> shared [label="分配失败：映射、字节、ref 保持"];
+  ro -> deny [label="写请求"];
+  ro -> ro [label="fork：保持真正只读"];
+  own -> gone [label="退出 / 撤销"];
+  lone -> gone [label="退出 / 撤销"];
+}

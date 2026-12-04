@@ -1,37 +1,42 @@
-# Lab5：用户程序
+# Lab5：用户程序、COW 与双重 GDB
 
-四个必做模块已实现：系统调用、首个用户进程的创建与 ELF 装载、fork 地址空间复制、exit/wait/yield/kill 生命周期管理。
+四个必做模块、COW 选做及双重 GDB 源码调试均已完成。最终原包评分 **130/130**；独立 COW 测试、原有 forktree/waitkill 和默认 hello 均通过，退出后资源检查通过。
 
-原包评分集通过 **130/130**。另外运行原包已有的 forktree、waitkill，验证多层子进程收养和等待中终止。结果见 [实验报告](report/report.md) 和 [评分日志](report/evidence/lab5-grade.log)。
+- [完整实验报告](report/report.md)：整体逻辑、模块实现、spec/提示词、迭代、思考题、COW 状态机、受控错误模拟、TCG 和调试细节。
+- [小组分工与交接](分工.md)：A/B/C 的对应源码、报告责任和答辩验收。
+- [原评分日志](report/evidence/lab5-grade.log)、[COW 结果](report/evidence/cow/summary.json)、[双 GDB 日志](report/evidence/dual-gdb/)。
 
-## 文件
+## 编译和普通运行
 
-- `code/`：从用户提供的 lab5.zip 解压，并在指定位置完成实现。
-- `report/report.md`：整体逻辑、四模块实现、规格与提示词、错误修复、思考题、验证与范围。
-- `report/evidence/`：原包测试一致性记录、编译日志、启动日志、评分及附加原用例日志。
-
-## 编译与运行
-
-在 Linux 或 MSYS2 中，先确保 riscv64-unknown-elf 工具链、make、Python 3 和 QEMU 在 PATH：
+Linux 或 MSYS2 中需先安装 RISC-V 裸机 GCC/binutils、make、Python 3 和 qemu-system-riscv64。在本实验目录执行：
 
 ```bash
 cd code
+make clean
 make -j4
 make qemu
-GRADE_BRKFUN= make grade
 ```
 
-普通启动默认执行 hello，最后应出现 `hello pass.`、`all user-mode processes have quit.` 和 `init check memory pass.`，随后正常关机。本实验已实现退出回收，不再沿用 Lab4 的退出 panic。
+默认执行 hello，最后应有 `hello pass.`、`all user-mode processes have quit.` 和 `init check memory pass.`，随后正常关机。MSYS2 工具链可先执行 `export PATH=/ucrt64/bin:/usr/bin:$PATH`；旧 GCC 10 可传 `RISCV_ARCH=rv64imac`。
 
-`GRADE_BRKFUN=` 选择无 GDB 模式：QEMU 不以 -S 暂停，评分等待其实际结束，并保留超时失败。若安装了 RISC-V GDB，也可使用默认 GDB 断点模式；当前 Windows 的宿主 GDB 不具备该目标架构。
+## 原评分与独立 COW 测试
 
-MSYS2 UCRT64 工具链默认位于 `/ucrt64/bin`，可先执行：
+两种测试分开运行：
 
 ```bash
-export PATH=/ucrt64/bin:/usr/bin:$PATH
+GRADE_BRKFUN= make grade
+make grade-cow
 ```
 
-单独选择原有用例：
+`GRADE_BRKFUN=` 选择无 GDB 模式，取消启动暂停，等待 QEMU 实际退出，并保留超时和异常退出失败。原字符串条件、禁止输出、分值和注入断言均保留。安装了跨 RISC-V GDB 时也可使用原断点模式，本次原评分记录来自无 GDB 模式。
+
+原 `test_lab5.c`、`test_lab5.h`、`inject.py` 和原有 15 个 `user/*.c` 与 ZIP 原件逐字节一致，见 [完整性记录](report/evidence/original-tests-integrity.json)。用户明确授权后新增 `user/cowtest.c`、`kern/cowcheck/cowcheck.c` 和独立运行器，不改原评分用例，也不为其他缺失用例自行补写测试。
+
+COW 检查包含真实用户写故障、父子及嵌套隔离、内核 wait 回写、跨页回写、真正只读保护、ref=1 原地升级、真实 OOM 与回收。Dirty COW 类问题使用确定性教学模拟解释，不声称复现 Linux CVE。
+
+仅原 divzero 编译单元使用 -O0，以保留其预期观察的 RISC-V DIV 指令；原 C 的除零表达式属于未定义行为，源码和期望未修改。该差异与所有评分启动调整均在报告中说明。
+
+## 选择已有用户程序
 
 ```bash
 make build-forktree
@@ -40,23 +45,23 @@ make build-waitkill
 make qemu
 ```
 
-恢复默认 hello：
+切换测试宏不一定使所有对象重新编译。独立 COW 测试后，应清理并恢复默认程序：
 
 ```bash
-make touch
-make
+make clean
+make -j4
 make qemu
 ```
 
-## 原包测试与环境修正
+## 双重 GDB 源码调试
 
-`tools/test_lab5.c`、`test_lab5.h`、`inject.py` 及 `user/*.c` 均与压缩包原件一致，未新增测试源文件。详见 [完整性记录](report/evidence/original-tests-integrity.json)。
+需要 Linux、gdb、gdb-multiarch 及带调试符号的 QEMU 6.2.0。复用 [Lab2 构建脚本](../lab2/code/tools/build-debug-qemu.sh)，不必提交模拟器源码和构建产物。
 
-评分脚本仅适配 QEMU 的 -kernel 启动及无 GDB 运行等待，原断言、输出条件与分值保留。原 divzero 用例的 `1 / zero` 在 C 中属于未定义行为，为观察它预期的 RISC-V DIV 指令，该编译单元单独使用 -O0；其他文件仍使用 -O2。
+```bash
+make clean
+make -j2 RISCV_ARCH=rv64imac
+python3 tools/dual_gdb_ecall.py \
+  --qemu "$HOME/.cache/oslab/qemu-6.2.0/build-debug/qemu-system-riscv64"
+```
 
-其余修正包括非叶 PTE 的规范标志、双栈返回、RV64 用户系统调用封装、空页表回收、SLOB 空闲整页归还和真实堆分配计数。详见报告的问题定位部分。
-
-## 尚未完成的指导书分支
-
-- 双重 GDB 分支：缺少匹配的 QEMU 源码、宿主调试符号和 RISC-V GDB，已通知用户；本次没有伪造源码级调试结果。
-- COW 选做：当前采用立即复制。原包没有 COW 专门用例，未自行补写测试，也未将扩展标成完成。
+脚本同时检查 TCG 翻译、QEMU 异常运行时、客体内核分发和 sret 返回用户的 PC/栈/返回值。调试专用 icount 与精确入口/返回断点用于处理旧 QEMU 的单步行为，具体观察与局限见报告第八节。实际环境及源码哈希见 [environment.log](report/evidence/dual-gdb/environment.log)。

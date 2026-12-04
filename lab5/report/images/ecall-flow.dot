@@ -1,0 +1,18 @@
+digraph ECALL {
+  graph [rankdir=TB, bgcolor="white", pad="0.3", nodesep="0.4", ranksep="0.45", fontname="Microsoft YaHei", fontsize=18, label="Lab5：一次 getpid 的状态链", labelloc=t];
+  node [shape=box, style="rounded,filled", fontname="Microsoft YaHei", fontsize=13, margin="0.18,0.12", color="#94a3b8", fillcolor="#eff6ff"];
+  edge [fontname="Microsoft YaHei", fontsize=11, color="#475569"];
+  user [label="U 态：用户库\na0=18，PC=0x80009e\nsp=用户栈，sscratch=内核栈入口"];
+  entry [label="ecall → 模拟硬件进入 S\nsepc=原 PC，scause=8\nSPIE←SIE，SPP←U，SIE←0，PC←stvec", fillcolor="#fff7ed"];
+  kernel [label="SAVE_ALL → exception_handler → syscall\n切内核栈，保存用户 sp，sscratch=0\ntf.epc+=4，getpid 返回 2"];
+  restore [label="RESTORE_ALL\na0=2，sepc=0x8000a2，SPP=0\n恢复用户 sp，重设 sscratch"];
+  ret [label="sret → 模拟硬件恢复 U\nSIE←SPIE，SPIE←1，SPP←U\nPC←sepc", fillcolor="#fff7ed"];
+  resumed [label="U 态：下一条用户指令\nPC=0x8000a2，a0=2\n用户 sp 与调用前相同", fillcolor="#dcfce7"];
+  trans [label="宿主 GDB：TCG 翻译\ntrans_ecall / trans_sret\n翻译不等于指令已经执行", fillcolor="#f1f5f9"];
+  runtime [label="宿主 GDB：运行时\nriscv_cpu_do_interrupt\nhelper_sret", fillcolor="#f1f5f9"];
+  user -> entry -> kernel -> restore -> ret -> resumed;
+  trans -> entry [style=dashed, label="生成异常路径"];
+  trans -> ret [style=dashed, label="生成返回 helper"];
+  runtime -> entry [style=dashed, label="观察 CSR / priv"];
+  runtime -> ret [style=dashed];
+}
