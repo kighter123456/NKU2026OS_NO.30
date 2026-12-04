@@ -1,0 +1,1604 @@
+--- original/Makefile
++++ lab5/code/Makefile
+@@ -36,7 +36,7 @@
+ CFLAGS  := -mcmodel=medany -O2 -std=gnu99 -Wno-unused
+ CFLAGS	+= -fno-builtin -Wall -nostdinc $(DEFS)
+ CFLAGS	+= -fno-stack-protector -ffunction-sections -fdata-sections
+-CFLAGS	+= -g
++CFLAGS	+= -g -march=rv64imac_zicsr_zifencei -mabi=lp64 -msmall-data-limit=0 -mno-relax
+ CTYPE	:= c S
+ 
+ LD      := $(GCCPREFIX)ld
+@@ -113,7 +113,10 @@
+ USER_BINS	:=
+ 
+ $(call add_files_cc,$(call listf_cc,$(ULIBDIR)),ulibs,$(UCFLAGS))
+-$(call add_files_cc,$(call listf_cc,$(USRCDIR)),uprog,$(UCFLAGS))
++$(call add_files_cc,$(filter-out user/divzero.c,$(call listf_cc,$(USRCDIR))),uprog,$(UCFLAGS))
++# The supplied divzero test checks ISA division, whose zero case is C UB.
++# Preserve the actual DIV instruction without changing the test source.
++$(call add_files_cc,user/divzero.c,uprog,$(UCFLAGS) -O0)
+ 
+ UOBJS	:= $(call read_packet,ulibs libs)
+ 
+@@ -220,14 +223,14 @@
+ 		-machine virt \
+ 		-nographic \
+ 		-bios default \
+-		-device loader,file=$(UCOREIMG),addr=0x80200000
++		-kernel $(UCOREIMG)
+ 
+ debug: $(UCOREIMG) $(SWAPIMG) $(SFSIMG)
+ 	$(V)$(QEMU) \
+ 		-machine virt \
+ 		-nographic \
+ 		-bios default \
+-		-device loader,file=$(UCOREIMG),addr=0x80200000\
++		-kernel $(UCOREIMG)\
+ 		-s -S
+ 
+ gdb:
+--- original/kern/init/entry.S
++++ lab5/code/kern/init/entry.S
+@@ -57,7 +57,10 @@
+ boot_page_table_sv39:
+     # 0xffffffff_c0000000 map to 0x80000000 (1G)
+     # 前 511 个页表项均设置为 0 ，因此 V=0 ，意味着是空的(unmapped)
+-    .zero 8 * 511
++    # Identity mapping until the first high-address jump after satp.
++    .zero 8 * 2
++    .quad (0x80000 << 10) | 0xcf
++    .zero 8 * (511 - 3)
+     # 设置最后一个页表项，PPN=0x80000，标志位 VRWXAD 均为 1
+     .quad (0x80000 << 10) | 0xcf # VRWXAD
+     .global boot_hartid
+--- original/kern/mm/default_pmm.c
++++ lab5/code/kern/mm/default_pmm.c
+@@ -3,7 +3,163 @@
+ #include <string.h>
+ #include <default_pmm.h>
+ 
+-//lab2 请补充你在lab2中的代码
++//lab2: 2414067 - reuse the Lab2/4 best-fit allocator.
++free_area_t free_area;
++#define free_list (free_area.free_list)
++#define nr_free (free_area.nr_free)
++
++static void
++best_fit_init(void)
++{
++    list_init(&free_list);
++    nr_free = 0;
++}
++
++static void
++best_fit_init_memmap(struct Page *base, size_t n)
++{
++    assert(n > 0);
++    struct Page *p = base;
++    for (; p != base + n; p++)
++    {
++        assert(PageReserved(p));
++        p->flags = p->property = 0;
++        set_page_ref(p, 0);
++    }
++    base->property = n;
++    SetPageProperty(base);
++    nr_free += n;
++    if (list_empty(&free_list))
++    {
++        list_add(&free_list, &(base->page_link));
++    }
++    else
++    {
++        list_entry_t *le = &free_list;
++        while ((le = list_next(le)) != &free_list)
++        {
++            struct Page *page = le2page(le, page_link);
++            if (base < page)
++            {
++                list_add_before(le, &(base->page_link));
++                break;
++            }
++            else if (list_next(le) == &free_list)
++            {
++                list_add(le, &(base->page_link));
++            }
++        }
++    }
++}
++
++static struct Page *
++best_fit_alloc_pages(size_t n)
++{
++    assert(n > 0);
++    if (n > nr_free)
++    {
++        return NULL;
++    }
++    struct Page *page = NULL;
++    list_entry_t *le = &free_list;
++    while ((le = list_next(le)) != &free_list)
++    {
++        struct Page *p = le2page(le, page_link);
++        /* 遍历所有可容纳请求的块，选最小者；同大小时保留低地址块。
++         * 精确匹配已经是最优解，可以提前结束。 */
++        if (p->property >= n && (page == NULL || p->property < page->property))
++        {
++            page = p;
++            if (p->property == n)
++                break;
++        }
++    }
++    if (page != NULL)
++    {
++        list_entry_t *prev = list_prev(&(page->page_link));
++        list_del(&(page->page_link));
++        if (page->property > n)
++        {
++            struct Page *p = page + n;
++            p->property = page->property - n;
++            SetPageProperty(p);
++            list_add(prev, &(p->page_link));
++        }
++        nr_free -= n;
++        ClearPageProperty(page);
++    }
++    return page;
++}
++
++static void
++best_fit_free_pages(struct Page *base, size_t n)
++{
++    assert(n > 0);
++    struct Page *p = base;
++    for (; p != base + n; p++)
++    {
++        assert(!PageReserved(p) && !PageProperty(p));
++        p->flags = 0;
++        set_page_ref(p, 0);
++    }
++    base->property = n;
++    SetPageProperty(base);
++    nr_free += n;
++
++    if (list_empty(&free_list))
++    {
++        list_add(&free_list, &(base->page_link));
++    }
++    else
++    {
++        list_entry_t *le = &free_list;
++        while ((le = list_next(le)) != &free_list)
++        {
++            struct Page *page = le2page(le, page_link);
++            if (base < page)
++            {
++                list_add_before(le, &(base->page_link));
++                break;
++            }
++            else if (list_next(le) == &free_list)
++            {
++                list_add(le, &(base->page_link));
++            }
++        }
++    }
++
++    list_entry_t *le = list_prev(&(base->page_link));
++    if (le != &free_list)
++    {
++        p = le2page(le, page_link);
++        if (p + p->property == base)
++        {
++            p->property += base->property;
++            ClearPageProperty(base);
++            list_del(&(base->page_link));
++            base = p;
++        }
++    }
++
++    le = list_next(&(base->page_link));
++    if (le != &free_list)
++    {
++        p = le2page(le, page_link);
++        if (base + base->property == p)
++        {
++            base->property += p->property;
++            ClearPageProperty(p);
++            list_del(&(p->page_link));
++        }
++    }
++}
++
++static size_t
++best_fit_nr_free_pages(void)
++{
++    return nr_free;
++}
++
+ 
+ static void
+ basic_check(void)
+@@ -125,3 +281,9 @@
+     assert(total == 0);
+ }
+ 
++
++const struct pmm_manager default_pmm_manager = {
++.name="default_pmm_manager", .init=best_fit_init, .init_memmap=best_fit_init_memmap,
++.alloc_pages=best_fit_alloc_pages, .free_pages=best_fit_free_pages,
++.nr_free_pages=best_fit_nr_free_pages, .check=default_check,
++};
+--- original/kern/mm/kmalloc.c
++++ lab5/code/kern/mm/kmalloc.c
+@@ -76,6 +76,8 @@
+ static slob_t arena = {.next = &arena, .units = 1};
+ static slob_t *slobfree = &arena;
+ static bigblock_t *bigblocks;
++static size_t live_allocated;
++unsigned int ksize(const void *block);
+ 
+ static void *__slob_get_free_pages(gfp_t gfp, int order)
+ {
+@@ -89,7 +91,7 @@
+ 
+ static inline void __slob_free_pages(unsigned long kva, int order)
+ {
+-	free_pages(kva2page(kva), 1 << order);
++	free_pages(kva2page((void *)kva), 1 << order);
+ }
+ 
+ static void slob_free(void *b, int size);
+@@ -208,7 +210,7 @@
+ size_t
+ slob_allocated(void)
+ {
+-	return 0;
++	return live_allocated;
+ }
+ 
+ size_t
+@@ -217,10 +219,10 @@
+ 	return slob_allocated();
+ }
+ 
+-static int find_order(int size)
++static int find_order(size_t size)
+ {
+ 	int order = 0;
+-	for (; size > 4096; size >>= 1)
++	for (size_t capacity = PAGE_SIZE; capacity < size; capacity <<= 1)
+ 		order++;
+ 	return order;
+ }
+@@ -230,6 +232,8 @@
+ 	slob_t *m;
+ 	bigblock_t *bb;
+ 	unsigned long flags;
++	if (size > ((size_t)PAGE_SIZE << KMALLOC_MAX_ORDER))
++		return NULL;
+ 
+ 	if (size < PAGE_SIZE - SLOB_UNIT)
+ 	{
+@@ -260,7 +264,13 @@
+ void *
+ kmalloc(size_t size)
+ {
+-	return __kmalloc(size, 0);
++	unsigned long flags;
++	spin_lock_irqsave(&slob_lock, flags);
++	void *block = __kmalloc(size, 0);
++	if (block != NULL)
++		live_allocated += ksize(block);
++	spin_unlock_irqrestore(&slob_lock, flags);
++	return block;
+ }
+ 
+ void kfree(void *block)
+@@ -270,6 +280,9 @@
+ 
+ 	if (!block)
+ 		return;
++	spin_lock_irqsave(&slob_lock, flags);
++	live_allocated -= ksize(block);
++	spin_unlock_irqrestore(&slob_lock, flags);
+ 
+ 	if (!((unsigned long)block & (PAGE_SIZE - 1)))
+ 	{
+@@ -315,3 +328,35 @@
+ 
+ 	return ((slob_t *)block - 1)->units * SLOB_UNIT;
+ }
++
++/* Return entirely unused physical pages from the small-object arena.
++ * This is invoked at process-reap boundaries, not while growing the arena. */
++void kmalloc_trim(void)
++{
++    unsigned long flags;
++    spin_lock_irqsave(&slob_lock,flags);
++    slob_t *prev=&arena, *cur=arena.next;
++    while(cur!=&arena) {
++        slob_t *next=cur->next;
++        uintptr_t begin=(uintptr_t)cur, end=begin+cur->units*SLOB_UNIT;
++        uintptr_t first=ROUNDUP(begin,PAGE_SIZE), last=ROUNDDOWN(end,PAGE_SIZE);
++        if(first<last) {
++            if(first>begin) {
++                cur->units=(first-begin)/SLOB_UNIT;
++                prev=cur;
++            }
++            prev->next=next;
++            if(last<end) {
++                slob_t *tail=(void *)last;
++                tail->units=(end-last)/SLOB_UNIT;
++                tail->next=next;
++                prev->next=tail;
++                prev=tail;
++            }
++            free_pages(kva2page((void *)first),(last-first)/PAGE_SIZE);
++        } else prev=cur;
++        cur=next;
++    }
++    slobfree=&arena;
++    spin_unlock_irqrestore(&slob_lock,flags);
++}
+--- original/kern/mm/kmalloc.h
++++ lab5/code/kern/mm/kmalloc.h
+@@ -11,5 +11,6 @@
+ void kfree(void *objp);
+ 
+ size_t kallocated(void);
++void kmalloc_trim(void);
+ 
+ #endif /* !__KERN_MM_KMALLOC_H__ */
+--- original/kern/mm/pmm.c
++++ lab5/code/kern/mm/pmm.c
+@@ -87,7 +87,41 @@
+     return ret;
+ }
+ 
+-//lab2 请补充你在lab2中的代码
++//lab2: 2414067
++static void page_init(void)
++{
++    uintptr_t base = get_memory_base();
++    uintptr_t size = get_memory_size();
++    assert(base == DRAM_BASE && size > 0 && size <= (uintptr_t)-1 - base);
++    va_pa_offset = PHYSICAL_MEMORY_OFFSET;
++    uintptr_t detected_end = base + size;
++    /* 启动框架只承诺 KERNBASE～KERNTOP 的内存窗口，避免超出该上界。 */
++    uintptr_t limit = KERNTOP - va_pa_offset;
++    uintptr_t maxpa = ROUNDDOWN(detected_end < limit ? detected_end : limit, PGSIZE);
++    assert(maxpa > base);
++    npage = maxpa / PGSIZE;
++
++    extern char end[];
++    pages = (struct Page *)ROUNDUP((uintptr_t)end, PGSIZE);
++    uintptr_t desc_pa = PADDR(pages);
++    size_t count = npage - nbase;
++    assert(desc_pa >= KERNBASE - va_pa_offset && desc_pa < maxpa);
++    assert(count <= (maxpa - desc_pa) / sizeof(struct Page));
++    memset(pages, 0, count * sizeof(struct Page));
++    for (size_t i = 0; i < count; ++i)
++    {
++        SetPageReserved(pages + i);
++        list_init(&pages[i].page_link);
++    }
++    uintptr_t freemem = ROUNDUP(desc_pa + count * sizeof(struct Page), PGSIZE);
++    assert(freemem < maxpa);
++    cprintf("physical memory: [0x%016lx, 0x%016lx)\n", base, maxpa);
++    cprintf("Page descriptors: [0x%016lx, 0x%016lx), sizeof(Page)=%lu\n",
++            desc_pa, desc_pa + count * sizeof(struct Page), sizeof(struct Page));
++    cprintf("free memory: [0x%016lx, 0x%016lx), pages=%lu\n",
++            freemem, maxpa, (maxpa - freemem) / PGSIZE);
++    init_memmap(pa2page(freemem), (maxpa - freemem) / PGSIZE);
++}
+ 
+ // boot_map_segment - setup&enable the paging mechanism
+ // parameters
+@@ -154,7 +188,14 @@
+ 
+     check_pgdir();
+ 
+-    static_assert(KERNBASE % PTSIZE == 0 && KERNTOP % PTSIZE == 0);
++    /* Replace the boot superpage by private 4 KiB kernel mappings. */
++    boot_pgdir_va=boot_alloc_page();
++    memset(boot_pgdir_va,0,PGSIZE);
++    boot_pgdir_pa=PADDR(boot_pgdir_va);
++    boot_map_segment(boot_pgdir_va,KERNBASE,KMEMSIZE,KERNBASE-va_pa_offset,
++                     PTE_R|PTE_W|PTE_X|PTE_A|PTE_D);
++    write_csr(satp,((uint64_t)SATP_MODE_SV39<<60)|(boot_pgdir_pa>>PGSHIFT));
++    flush_tlb();
+ 
+     // now the basic virtual memory map(see memalyout.h) is established.
+     // check the correctness of the basic virtual memory map.
+@@ -183,7 +224,7 @@
+         set_page_ref(page, 1);
+         uintptr_t pa = page2pa(page);
+         memset(KADDR(pa), 0, PGSIZE);
+-        *pdep1 = pte_create(page2ppn(page), PTE_U | PTE_V);
++        *pdep1 = pte_create(page2ppn(page), PTE_V);
+     }
+ 
+     pde_t *pdep0 = &((pde_t *)KADDR(PDE_ADDR(*pdep1)))[PDX0(la)];
+@@ -197,7 +238,7 @@
+         set_page_ref(page, 1);
+         uintptr_t pa = page2pa(page);
+         memset(KADDR(pa), 0, PGSIZE);
+-        *pdep0 = pte_create(page2ppn(page), PTE_U | PTE_V);
++        *pdep0 = pte_create(page2ppn(page), PTE_V);
+     }
+     return &((pte_t *)KADDR(PDE_ADDR(*pdep0)))[PTX(la)];
+ }
+@@ -256,72 +297,101 @@
+     } while (start != 0 && start < end);
+ }
+ 
++/* Release empty private user tables, never the shared kernel tables. */
+ void exit_range(pde_t *pgdir, uintptr_t start, uintptr_t end)
+ {
+     assert(start % PGSIZE == 0 && end % PGSIZE == 0);
+     assert(USER_ACCESS(start, end));
+-
+-    uintptr_t d1start, d0start;
+-    int free_pt, free_pd0;
+-    pde_t *pd0, *pt, pde1, pde0;
+-    d1start = ROUNDDOWN(start, PDSIZE);
+-    d0start = ROUNDDOWN(start, PTSIZE);
+-    do
+-    {
+-        // level 1 page directory entry
+-        pde1 = pgdir[PDX1(d1start)];
+-        // if there is a valid entry, get into level 0
+-        // and try to free all page tables pointed to by
+-        // all valid entries in level 0 page directory,
+-        // then try to free this level 0 page directory
+-        // and update level 1 entry
+-        if (pde1 & PTE_V)
+-        {
+-            pd0 = page2kva(pde2page(pde1));
+-            // try to free all page tables
+-            free_pd0 = 1;
+-            do
+-            {
+-                pde0 = pd0[PDX0(d0start)];
+-                if (pde0 & PTE_V)
+-                {
+-                    pt = page2kva(pde2page(pde0));
+-                    // try to free page table
+-                    free_pt = 1;
+-                    for (int i = 0; i < NPTEENTRY; i++)
+-                        if (pt[i] & PTE_V)
+-                        {
+-                            free_pt = 0;
+-                            break;
+-                        }
+-                    // free it only when all entry are already invalid
+-                    if (free_pt)
+-                    {
+-                        free_page(pde2page(pde0));
+-                        pd0[PDX0(d0start)] = 0;
+-                    }
+-                }
+-                else
+-                    free_pd0 = 0;
+-                d0start += PTSIZE;
+-            } while (d0start != 0 && d0start < d1start + PDSIZE && d0start < end);
+-            // free level 0 page directory only when all pde0s in it are already invalid
+-            if (free_pd0)
+-            {
+-                free_page(pde2page(pde1));
+-                pgdir[PDX1(d1start)] = 0;
+-            }
+-        }
+-        d1start += PDSIZE;
+-        d0start = d1start;
+-    } while (d1start != 0 && d1start < end);
+-}
+-
+-
+-//lab5 function3 YOUR CODE 
+-
+-
+-//lab4 请补充你在lab4中的代码
++    uintptr_t top = ROUNDDOWN(start, PDSIZE);
++    for (; top < end; top += PDSIZE) {
++        pde_t *root = &pgdir[PDX1(top)];
++        if (!(*root & PTE_V)) continue;
++        pde_t *pd = KADDR(PDE_ADDR(*root));
++        uintptr_t low = start > top ? ROUNDDOWN(start, PTSIZE) : top;
++        uintptr_t stop = end < top + PDSIZE ? end : top + PDSIZE;
++        for (; low < stop; low += PTSIZE) {
++            pde_t *entry = &pd[PDX0(low)];
++            if (!(*entry & PTE_V)) continue;
++            pte_t *pt = KADDR(PDE_ADDR(*entry));
++            size_t i;
++            for (i=0; i<NPTEENTRY && pt[i]==0; ++i) ;
++            if (i==NPTEENTRY) { free_page(pde2page(*entry)); *entry=0; }
++        }
++        size_t i;
++        for (i=0; i<NPDEENTRY && pd[i]==0; ++i) ;
++        if (i==NPDEENTRY) { free_page(pde2page(*root)); *root=0; }
++    }
++    flush_tlb();
++}
++
++//lab5 function3 2412267
++int copy_range(pde_t *to, pde_t *from, uintptr_t start, uintptr_t end, bool share)
++{
++    assert(start % PGSIZE == 0 && end % PGSIZE == 0);
++    assert(USER_ACCESS(start, end));
++    for (; start < end; start += PGSIZE) {
++        pte_t *ptep=get_pte(from,start,0);
++        if (ptep==NULL) { start=ROUNDDOWN(start+PTSIZE,PTSIZE)-PGSIZE; continue; }
++        if (!(*ptep & PTE_V)) continue;
++        struct Page *src=pte2page(*ptep), *dst=src;
++        uint32_t perm=*ptep & (PTE_R|PTE_W|PTE_X|PTE_U|PTE_A|PTE_D);
++        if (!share) {
++            if ((dst=alloc_page())==NULL) return -E_NO_MEM;
++            memcpy(page2kva(dst),page2kva(src),PGSIZE);
++        }
++        int ret=page_insert(to,dst,start,perm);
++        if (ret!=0) { if (!share) free_page(dst); return ret; }
++    }
++    return 0;
++}
++ 
++
++
++//lab4: 2414067
++void page_remove(pde_t *pgdir, uintptr_t la)
++{
++    pte_t *ptep = get_pte(pgdir, la, 0);
++    if (ptep != NULL)
++    {
++        page_remove_pte(pgdir, la, ptep);
++    }
++}
++int page_insert(pde_t *pgdir, struct Page *page, uintptr_t la, uint32_t perm)
++{
++    /* get_pte 负责走到叶页表项，必要时分配中间级页表页。
++     * 分配失败时不能留下半完成的映射。 */
++    pte_t *ptep = get_pte(pgdir, la, 1);
++    if (ptep == NULL)
++    {
++        return -E_NO_MEM;
++    }
++
++    /* 先给新页增加引用。这样接下来处理"原地址已映射到同一页"时，
++     * 可以先加后减，引用计数净不变，也不会误释放正在使用的页。 */
++    page_ref_inc(page);
++
++    if (*ptep & PTE_V)
++    {
++        struct Page *old_page = pte2page(*ptep);
++        if (old_page == page)
++        {
++            /* 原地址已经映射到同一物理页：撤销这次自增，
++             * 但仍需按新的 perm 重写页表项（权限可能变化）。 */
++            page_ref_dec(page);
++        }
++        else
++        {
++            /* 原地址映射到其他物理页：先删除旧映射（旧页引用减一，
++             * 归零时释放），再写入新映射。 */
++            page_remove_pte(pgdir, la, ptep);
++        }
++    }
++
++    /* 写入叶页表项：PPN 左移 PTE_PPN_SHIFT 放进高位，低 10 位是权限。 */
++    *ptep = pte_create(page2ppn(page), PTE_V | perm);
++    tlb_invalidate(pgdir, la);
++    return 0;
++}
+ 
+ 
+ // invalidate a TLB entry, but only if the page tables being
+@@ -393,7 +463,7 @@
+     assert((ptep = get_pte(boot_pgdir_va, PGSIZE, 0)) != NULL);
+     assert(*ptep & PTE_U);
+     assert(*ptep & PTE_W);
+-    assert(boot_pgdir_va[0] & PTE_U);
++    assert(boot_pgdir_va[0] & PTE_V); // non-leaf U must be zero
+     assert(page_ref(p2) == 1);
+ 
+     assert(page_insert(boot_pgdir_va, p1, PGSIZE, 0) == 0);
+@@ -521,3 +591,31 @@
+     }
+     return 0;
+ }
++
++/* The root is selected from satp so this also works for user processes. */
++void print_pgdir(void)
++{
++    pde_t *root=KADDR((read_csr(satp)&SATP64_PPN)<<PGSHIFT);
++    cprintf("Sv39 page directory:\n");
++    for (size_t i=0;i<NPDEENTRY;++i) {
++        if (!(root[i]&PTE_V)) continue;
++        cprintf("  root[%lu] = 0x%016lx\n",i,root[i]);
++        if (root[i]&(PTE_R|PTE_W|PTE_X)) continue;
++        pde_t *pd=KADDR(PDE_ADDR(root[i]));
++        for(size_t j=0;j<NPDEENTRY;++j) {
++            if (!(pd[j]&PTE_V)) continue;
++            cprintf("    directory[%lu] = 0x%016lx\n",j,pd[j]);
++            if(pd[j]&(PTE_R|PTE_W|PTE_X)) continue;
++            pte_t *pt=KADDR(PDE_ADDR(pd[j]));
++            for(size_t k=0;k<NPTEENTRY;) {
++                if(!(pt[k]&PTE_V)) { ++k; continue; }
++                size_t first=k;
++                uintptr_t flags=pt[k]&0x3ff, pa=PTE_ADDR(pt[k]);
++                ++k;
++                while(k<NPTEENTRY && (pt[k]&PTE_V) && (pt[k]&0x3ff)==flags &&
++                      PTE_ADDR(pt[k])==pa+(k-first)*PGSIZE) ++k;
++                cprintf("      pages[%lu,%lu): PA=0x%016lx flags=0x%lx\n",first,k,pa,flags);
++            }
++        }
++    }
++}
+--- original/kern/mm/vmm.c
++++ lab5/code/kern/mm/vmm.c
+@@ -170,6 +170,7 @@
+ int mm_map(struct mm_struct *mm, uintptr_t addr, size_t len, uint32_t vm_flags,
+            struct vma_struct **vma_store)
+ {
++    if (len==0 || addr>USERTOP || len>USERTOP-addr) return -E_INVAL;
+     uintptr_t start = ROUNDDOWN(addr, PGSIZE), end = ROUNDUP(addr + len, PGSIZE);
+     if (!USER_ACCESS(start, end))
+     {
+@@ -181,9 +182,10 @@
+     int ret = -E_INVAL;
+ 
+     struct vma_struct *vma;
+-    if ((vma = find_vma(mm, start)) != NULL && end > vma->vm_start)
+-    {
+-        goto out;
++    list_entry_t *head=&mm->mmap_list, *le=head;
++    while((le=list_next(le))!=head) {
++        vma=le2vma(le,list_link);
++        if (start < vma->vm_end && vma->vm_start < end) goto out;
+     }
+     ret = -E_NO_MEM;
+ 
+@@ -202,7 +204,21 @@
+     return ret;
+ }
+ 
+-//lab5 function3 YOUR CODE 
++//lab5 function3 2412267
++int dup_mmap(struct mm_struct *to, struct mm_struct *from)
++{
++    assert(to!=NULL && from!=NULL);
++    list_entry_t *head=&from->mmap_list, *le=head;
++    while((le=list_next(le))!=head) {
++        struct vma_struct *v=le2vma(le,list_link);
++        int ret=mm_map(to,v->vm_start,v->vm_end-v->vm_start,v->vm_flags,NULL);
++        if(ret!=0) return ret;
++        ret=copy_range(to->pgdir,from->pgdir,v->vm_start,v->vm_end,0);
++        if(ret!=0) return ret;
++    }
++    return 0;
++}
++ 
+ 
+ 
+ 
+@@ -330,34 +346,20 @@
+ }
+ bool user_mem_check(struct mm_struct *mm, uintptr_t addr, size_t len, bool write)
+ {
+-    if (mm != NULL)
+-    {
+-        if (!USER_ACCESS(addr, addr + len))
+-        {
+-            return 0;
+-        }
+-        struct vma_struct *vma;
+-        uintptr_t start = addr, end = addr + len;
+-        while (start < end)
+-        {
+-            if ((vma = find_vma(mm, start)) == NULL || start < vma->vm_start)
+-            {
+-                return 0;
+-            }
+-            if (!(vma->vm_flags & ((write) ? VM_WRITE : VM_READ)))
+-            {
+-                return 0;
+-            }
+-            if (write && (vma->vm_flags & VM_STACK))
+-            {
+-                if (start < vma->vm_start + PGSIZE)
+-                { // check stack start & size
+-                    return 0;
+-                }
+-            }
+-            start = vma->vm_end;
+-        }
+-        return 1;
+-    }
+-    return KERN_ACCESS(addr, addr + len);
+-}+    if(len==0) return 1;
++    if(addr+len<addr) return 0;
++    if(mm==NULL) return KERN_ACCESS(addr,addr+len);
++    if(!USER_ACCESS(addr,addr+len)) return 0;
++    uintptr_t end=addr+len;
++    for(uintptr_t pos=addr;pos<end;) {
++        struct vma_struct *v=find_vma(mm,pos);
++        if(v==NULL || !(v->vm_flags & (write?VM_WRITE:VM_READ))) return 0;
++        if(write && (v->vm_flags&VM_STACK) && pos<v->vm_start+PGSIZE) return 0;
++        pte_t *pte=get_pte(mm->pgdir,pos,0);
++        if(pte==NULL || (*pte&(PTE_V|PTE_U))!=(PTE_V|PTE_U) ||
++           !(*pte&(write?PTE_W:PTE_R))) return 0;
++        uintptr_t next=ROUNDDOWN(pos,PGSIZE)+PGSIZE;
++        pos=next<end?next:end;
++    }
++    return 1;
++}
+--- original/kern/process/proc.c
++++ lab5/code/kern/process/proc.c
+@@ -2,6 +2,8 @@
+ #include <kmalloc.h>
+ #include <string.h>
+ #include <sync.h>
++#include <riscv.h>
++#include <sbi.h>
+ #include <pmm.h>
+ #include <error.h>
+ #include <sched.h>
+@@ -82,9 +84,41 @@
+ void forkrets(struct trapframe *tf);
+ void switch_to(struct context *from, struct context *to);
+ 
+-//lab4 请补充你在lab4中的代码
+-
+-//lab5 function2 YOUR CODE update alloc_proc
++//lab4: 2411520 - retain the kernel-only sscratch invariant.
++void cpu_idle(void)
++{
++    for (;;) if (current->need_resched) schedule();
++}
++
++void proc_run(struct proc_struct *proc)
++{
++    if (proc==current) return;
++    bool flag;
++    struct proc_struct *prev=current;
++    local_intr_save(flag);
++    current=proc;
++    write_csr(satp,((uint64_t)SATP_MODE_SV39<<60)|(proc->pgdir>>PGSHIFT));
++    flush_tlb();
++    switch_to(&prev->context,&proc->context);
++    local_intr_restore(flag);
++}
++
++
++//lab5 function2 2412267 update alloc_proc
++static struct proc_struct *alloc_proc(void)
++{
++    struct proc_struct *proc=kmalloc(sizeof(*proc));
++    if(proc!=NULL) {
++        memset(proc,0,sizeof(*proc));
++        proc->state=PROC_UNINIT;
++        proc->pid=-1;
++        proc->pgdir=boot_pgdir_pa;
++        list_init(&proc->list_link);
++        list_init(&proc->hash_link);
++    }
++    return proc;
++}
++
+ 
+ 
+ // set_proc_name - set the name of proc
+@@ -92,7 +126,9 @@
+ set_proc_name(struct proc_struct *proc, const char *name)
+ {
+     memset(proc->name, 0, sizeof(proc->name));
+-    return memcpy(proc->name, name, PROC_NAME_LEN);
++    size_t n=strnlen(name,PROC_NAME_LEN);
++    memcpy(proc->name,name,n);
++    return proc->name;
+ }
+ 
+ // get_proc_name - get the name of proc
+@@ -228,7 +264,18 @@
+     return NULL;
+ }
+ 
+-//lab5 function2 YOUR CODE update kernel_thread
++//lab5 function2 2412267 update kernel_thread
++int kernel_thread(int (*fn)(void *), void *arg, uint32_t clone_flags)
++{
++    struct trapframe tf;
++    memset(&tf,0,sizeof(tf));
++    tf.gpr.s0=(uintptr_t)fn;
++    tf.gpr.s1=(uintptr_t)arg;
++    tf.epc=(uintptr_t)kernel_thread_entry;
++    tf.status=(read_csr(sstatus)|SSTATUS_SPP|SSTATUS_SPIE)&~SSTATUS_SIE;
++    return do_fork(clone_flags|CLONE_VM,0,&tf);
++}
++
+ 
+ 
+ // setup_kstack - alloc pages with size KSTACKPAGE as process kernel stack
+@@ -274,17 +321,251 @@
+     free_page(kva2page(mm->pgdir));
+ }
+ 
+-//lab5 function3 YOUR CODE update copy_mm
+-
+-
+-
+-//lab5 function2 YOUR CODE
+-
+-
+-//lab5 function3 YOUR CODE
+-
+-
+-//lab5 function4 YOUR CODE
++//lab5 function3 2412267 update copy_mm
++static int copy_mm(uint32_t clone_flags, struct proc_struct *proc)
++{
++    struct mm_struct *old=current->mm, *mm;
++    if(old==NULL) return 0;
++    if(clone_flags&CLONE_VM) mm=old;
++    else {
++        if((mm=mm_create())==NULL) return -E_NO_MEM;
++        if(setup_pgdir(mm)!=0) { mm_destroy(mm); return -E_NO_MEM; }
++        lock_mm(old);
++        int ret=dup_mmap(mm,old);
++        unlock_mm(old);
++        if(ret!=0) {
++            exit_mmap(mm); put_pgdir(mm); mm_destroy(mm); return ret;
++        }
++    }
++    mm_count_inc(mm);
++    proc->mm=mm;
++    proc->pgdir=PADDR(mm->pgdir);
++    return 0;
++}
++
++static void copy_thread(struct proc_struct *proc, uintptr_t stack, struct trapframe *tf)
++{
++    proc->tf=(void *)(proc->kstack+KSTACKSIZE-sizeof(*tf));
++    *proc->tf=*tf;
++    proc->tf->gpr.a0=0;
++    proc->tf->gpr.sp=stack?stack:(uintptr_t)proc->tf;
++    proc->context.ra=(uintptr_t)forkret;
++    proc->context.sp=(uintptr_t)proc->tf;
++}
++
++
++
++
++//lab5 function2 2412267
++static int load_icode(unsigned char *binary, size_t size)
++{
++    if(size<sizeof(struct elfhdr)) return -E_INVAL_ELF;
++    struct elfhdr *elf=(void *)binary;
++    if(elf->e_magic!=ELF_MAGIC || elf->e_elf[0]!=2 || elf->e_machine!=243 ||
++       elf->e_phentsize!=sizeof(struct proghdr) || elf->e_phoff>size ||
++       elf->e_phnum>(size-elf->e_phoff)/sizeof(struct proghdr)) return -E_INVAL_ELF;
++    struct mm_struct *mm=mm_create();
++    if(mm==NULL) return -E_NO_MEM;
++    int ret=setup_pgdir(mm);
++    if(ret!=0) { mm_destroy(mm); return ret; }
++    struct proghdr *ph=(void *)(binary+elf->e_phoff);
++    for(size_t i=0;i<elf->e_phnum;++i) {
++        struct proghdr *p=ph+i;
++        if(p->p_type!=ELF_PT_LOAD || p->p_memsz==0) continue;
++        ret=-E_INVAL_ELF;
++        if(p->p_filesz>p->p_memsz || p->p_offset>size || p->p_filesz>size-p->p_offset ||
++           p->p_va<USERBASE || p->p_va>=USTACKTOP-USTACKSIZE ||
++           p->p_memsz>USTACKTOP-USTACKSIZE-p->p_va) goto fail;
++        uint32_t vm=0,perm=PTE_U|PTE_A;
++        if(p->p_flags&ELF_PF_R) { vm|=VM_READ; perm|=PTE_R; }
++        if(p->p_flags&ELF_PF_W) { vm|=VM_WRITE|VM_READ; perm|=PTE_W|PTE_R|PTE_D; }
++        if(p->p_flags&ELF_PF_X) { vm|=VM_EXEC; perm|=PTE_X; }
++        if(!(perm&(PTE_R|PTE_X))) goto fail;
++        if((ret=mm_map(mm,p->p_va,p->p_memsz,vm,NULL))!=0) goto fail;
++        uintptr_t lo=ROUNDDOWN(p->p_va,PGSIZE), end=p->p_va+p->p_memsz;
++        for(;lo<end;lo+=PGSIZE) {
++            struct Page *page=pgdir_alloc_page(mm->pgdir,lo,perm);
++            if(page==NULL) { ret=-E_NO_MEM; goto fail; }
++            memset(page2kva(page),0,PGSIZE);
++            uintptr_t begin=lo>p->p_va?lo:p->p_va;
++            uintptr_t file_end=p->p_va+p->p_filesz;
++            uintptr_t stop=lo+PGSIZE<file_end?lo+PGSIZE:file_end;
++            if(begin<stop) memcpy((char *)page2kva(page)+(begin-lo),
++                                 binary+p->p_offset+(begin-p->p_va),stop-begin);
++        }
++    }
++    struct vma_struct *entry=find_vma(mm,elf->e_entry);
++    if(entry==NULL || !(entry->vm_flags&VM_EXEC)) { ret=-E_INVAL_ELF; goto fail; }
++    ret=mm_map(mm,USTACKTOP-USTACKSIZE,USTACKSIZE,VM_READ|VM_WRITE|VM_STACK,NULL);
++    if(ret!=0) goto fail;
++    /* Eagerly back every usable stack page; leave the first page as a guard. */
++    for(uintptr_t addr=USTACKTOP-USTACKSIZE+PGSIZE;addr<USTACKTOP;addr+=PGSIZE) {
++        struct Page *page=pgdir_alloc_page(mm->pgdir,addr,PTE_U|PTE_R|PTE_W|PTE_A|PTE_D);
++        if(page==NULL) { ret=-E_NO_MEM; goto fail; }
++        memset(page2kva(page),0,PGSIZE);
++    }
++    mm_count_inc(mm);
++    current->mm=mm;
++    current->pgdir=PADDR(mm->pgdir);
++    write_csr(satp,((uint64_t)SATP_MODE_SV39<<60)|(current->pgdir>>PGSHIFT));
++    flush_tlb();
++    asm volatile("fence.i" ::: "memory");
++    struct trapframe *tf=current->tf;
++    memset(tf,0,sizeof(*tf));
++    tf->gpr.sp=USTACKTOP;
++    tf->epc=elf->e_entry;
++    tf->status=(read_csr(sstatus)|SSTATUS_SPIE)&~(SSTATUS_SPP|SSTATUS_SIE);
++    return 0;
++fail:
++    exit_mmap(mm);
++    put_pgdir(mm);
++    mm_destroy(mm);
++    return ret;
++}
++
++int do_execve(const char *name, size_t len, unsigned char *binary, size_t size)
++{
++    struct mm_struct *old=current->mm;
++    if(size<sizeof(struct elfhdr) || size>KMEMSIZE ||
++       !user_mem_check(old,(uintptr_t)binary,size,0)) return -E_INVAL;
++    char saved_name[PROC_NAME_LEN+1];
++    size_t n=len<PROC_NAME_LEN?len:PROC_NAME_LEN;
++    if(!user_mem_check(old,(uintptr_t)name,n,0)) return -E_INVAL;
++    memset(saved_name,0,sizeof(saved_name));
++    memcpy(saved_name,name,n);
++    unsigned char *image=binary;
++    if(old!=NULL) {
++        image=kmalloc(size);
++        if(image==NULL) return -E_NO_MEM;
++        memcpy(image,binary,size);
++        write_csr(satp,((uint64_t)SATP_MODE_SV39<<60)|(boot_pgdir_pa>>PGSHIFT));
++        flush_tlb();
++        current->mm=NULL;
++        current->pgdir=boot_pgdir_pa;
++        if(mm_count_dec(old)==0) { exit_mmap(old); put_pgdir(old); mm_destroy(old); }
++    }
++    int ret=load_icode(image,size);
++    if(image!=binary) kfree(image);
++    if(ret!=0) do_exit(ret);
++    set_proc_name(current,saved_name);
++    return ret;
++}
++
++int do_wait(int pid, int *code_store)
++{
++    if(code_store!=NULL && !user_mem_check(current->mm,(uintptr_t)code_store,sizeof(int),1))
++        return -E_INVAL;
++    for(;;) {
++        bool intr_flag,has_child=0;
++        struct proc_struct *child=NULL;
++        local_intr_save(intr_flag);
++        if(pid>0) {
++            struct proc_struct *p=find_proc(pid);
++            if(p!=NULL && p->parent==current) {
++                has_child=1;
++                if(p->state==PROC_ZOMBIE) child=p;
++            }
++        } else if(pid==0) {
++            for(struct proc_struct *p=current->cptr;p!=NULL;p=p->optr) {
++                has_child=1;
++                if(p->state==PROC_ZOMBIE) { child=p; break; }
++            }
++        }
++        if(child!=NULL) {
++            if(code_store!=NULL) *code_store=child->exit_code;
++            unhash_proc(child); remove_links(child);
++            put_kstack(child); kfree(child);
++            kmalloc_trim();
++            local_intr_restore(intr_flag);
++            return 0;
++        }
++        if(!has_child) { local_intr_restore(intr_flag); return -E_BAD_PROC; }
++        current->state=PROC_SLEEPING;
++        current->wait_state=WT_CHILD;
++        local_intr_restore(intr_flag);
++        schedule();
++        if(current->flags&PF_EXITING) do_exit(-E_KILLED);
++    }
++}
++
++
++//lab5 function3 2412267
++int do_fork(uint32_t clone_flags, uintptr_t stack, struct trapframe *tf)
++{
++    if(nr_process>=MAX_PROCESS) return -E_NO_FREE_PROC;
++    struct proc_struct *proc=alloc_proc();
++    if(proc==NULL) return -E_NO_MEM;
++    proc->parent=current;
++    int ret=setup_kstack(proc);
++    if(ret!=0) { kfree(proc); return ret; }
++    ret=copy_mm(clone_flags,proc);
++    if(ret!=0) { put_kstack(proc); kfree(proc); return ret; }
++    copy_thread(proc,stack,tf);
++    bool flag;
++    local_intr_save(flag);
++    proc->pid=get_pid();
++    hash_proc(proc);
++    set_links(proc);
++    wakeup_proc(proc);
++    local_intr_restore(flag);
++    return proc->pid;
++}
++
++
++//lab5 function4 2412267
++int do_exit(int error_code)
++{
++    if(current==idleproc || current==initproc) panic("idle/init cannot exit");
++    struct mm_struct *mm=current->mm;
++    if(mm!=NULL) {
++        write_csr(satp,((uint64_t)SATP_MODE_SV39<<60)|(boot_pgdir_pa>>PGSHIFT));
++        flush_tlb();
++        current->mm=NULL; current->pgdir=boot_pgdir_pa;
++        if(mm_count_dec(mm)==0) { exit_mmap(mm); put_pgdir(mm); mm_destroy(mm); }
++    }
++    bool flag;
++    local_intr_save(flag);
++    current->state=PROC_ZOMBIE;
++    current->exit_code=error_code;
++    if(current->parent->wait_state==WT_CHILD) wakeup_proc(current->parent);
++    while(current->cptr!=NULL) {
++        struct proc_struct *child=current->cptr;
++        current->cptr=child->optr;
++        if(current->cptr) current->cptr->yptr=NULL;
++        child->parent=initproc;
++        child->yptr=NULL;
++        child->optr=initproc->cptr;
++        if(child->optr) child->optr->yptr=child;
++        initproc->cptr=child;
++        if(child->state==PROC_ZOMBIE && initproc->wait_state==WT_CHILD) wakeup_proc(initproc);
++    }
++    local_intr_restore(flag);
++    schedule();
++    panic("zombie process returned");
++}
++
++int do_yield(void)
++{
++    current->need_resched=1;
++    return 0;
++}
++
++int do_kill(int pid)
++{
++    struct proc_struct *p=find_proc(pid);
++    if(p==NULL || p==idleproc || p==initproc || p->state==PROC_ZOMBIE) return -E_INVAL;
++    bool flag;
++    local_intr_save(flag);
++    int ret=-E_KILLED;
++    if(!(p->flags&PF_EXITING)) {
++        p->flags|=PF_EXITING;
++        if(p->wait_state&WT_INTERRUPTED) wakeup_proc(p);
++        ret=0;
++    }
++    local_intr_restore(flag);
++    return ret;
++}
++
+ 
+ 
+ #define __KERNEL_EXECVE(name, binary, size) ({           \
+@@ -308,7 +589,68 @@
+ #define KERNEL_EXECVE2(x, xstart, xsize) __KERNEL_EXECVE2(x, xstart, xsize)
+ 
+ 
+-//lab5 function2 YOUR CODE
+-
+-
+-
++//lab5 function2 2412267
++static int kernel_execve(const char *name, unsigned char *binary, size_t size)
++{
++    struct trapframe tf;
++    memset(&tf,0,sizeof(tf));
++    tf.status=(read_csr(sstatus)|SSTATUS_SPP|SSTATUS_SPIE)&~SSTATUS_SIE;
++    current->tf=&tf;
++    int ret=do_execve(name,strlen(name),binary,size);
++    if(ret==0) {
++        intr_disable();
++        forkrets(&tf);
++        panic("exec returned from user entry");
++    }
++    return ret;
++}
++
++static int user_main(void *arg)
++{
++#ifdef TEST
++    KERNEL_EXECVE2(TEST, TESTSTART, TESTSIZE);
++#else
++    KERNEL_EXECVE(hello);
++#endif
++    panic("user_main exec failed");
++}
++
++static int init_main(void *arg)
++{
++    kmalloc_trim();
++    size_t free_before=nr_free_pages(), heap_before=kallocated();
++    int pid=kernel_thread(user_main,NULL,0);
++    assert(pid>0);
++    while(do_wait(0,NULL)==0) schedule();
++    assert(current==initproc && current->cptr==NULL);
++    assert(nr_process==2);
++    cprintf("all user-mode processes have quit.\n");
++    assert(nr_free_pages()==free_before && kallocated()==heap_before);
++    cprintf("init check memory pass.\n");
++    sbi_shutdown();
++    for(;;) ;
++}
++
++void proc_init(void)
++{
++    list_init(&proc_list);
++    for(size_t i=0;i<HASH_LIST_SIZE;++i) list_init(&hash_list[i]);
++    idleproc=alloc_proc();
++    assert(idleproc!=NULL);
++    idleproc->pid=0;
++    idleproc->state=PROC_RUNNABLE;
++    idleproc->kstack=(uintptr_t)bootstack;
++    idleproc->need_resched=1;
++    set_proc_name(idleproc,"idle");
++    current=idleproc;
++    nr_process++;
++    int pid=kernel_thread(init_main,NULL,0);
++    assert(pid>0);
++    initproc=find_proc(pid);
++    assert(initproc!=NULL && initproc->pid==1);
++    set_proc_name(initproc,"init");
++}
++
++
++
++
+--- original/kern/process/switch.S
++++ lab5/code/kern/process/switch.S
+@@ -1,3 +1,50 @@
++//LAB4 function3 2411520
+ #include <riscv.h>
+ 
+-//lab4 请补充你在lab4中的代码
++/*
++ * switch_to - 保存 from 的上下文，恢复 to 的上下文
++ *   void switch_to(struct context *from, struct context *to);
++ *
++ * struct context 的布局（每个字段 8 字节，RV64）：
++ *   ra, sp, s0, s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11
++ * 只需保存被调用者保存（callee-saved）的寄存器；调用者保存寄存器
++ * 由编译器在调用点自动保存。
++ */
++    .text
++    .globl switch_to
++    .align 2
++switch_to:
++    # save from's context
++    STORE ra,  0*REGBYTES(a0)
++    STORE sp,  1*REGBYTES(a0)
++    STORE s0,  2*REGBYTES(a0)
++    STORE s1,  3*REGBYTES(a0)
++    STORE s2,  4*REGBYTES(a0)
++    STORE s3,  5*REGBYTES(a0)
++    STORE s4,  6*REGBYTES(a0)
++    STORE s5,  7*REGBYTES(a0)
++    STORE s6,  8*REGBYTES(a0)
++    STORE s7,  9*REGBYTES(a0)
++    STORE s8, 10*REGBYTES(a0)
++    STORE s9, 11*REGBYTES(a0)
++    STORE s10,12*REGBYTES(a0)
++    STORE s11,13*REGBYTES(a0)
++
++    # restore to's context
++    LOAD ra,  0*REGBYTES(a1)
++    LOAD sp,  1*REGBYTES(a1)
++    LOAD s0,  2*REGBYTES(a1)
++    LOAD s1,  3*REGBYTES(a1)
++    LOAD s2,  4*REGBYTES(a1)
++    LOAD s3,  5*REGBYTES(a1)
++    LOAD s4,  6*REGBYTES(a1)
++    LOAD s5,  7*REGBYTES(a1)
++    LOAD s6,  8*REGBYTES(a1)
++    LOAD s7,  9*REGBYTES(a1)
++    LOAD s8, 10*REGBYTES(a1)
++    LOAD s9, 11*REGBYTES(a1)
++    LOAD s10,12*REGBYTES(a1)
++    LOAD s11,13*REGBYTES(a1)
++
++    # 返回到 to->ra：新线程第一次是 forkret，老线程是 switch_to 的调用点
++    ret
+--- original/kern/schedule/sched.c
++++ lab5/code/kern/schedule/sched.c
+@@ -23,4 +23,45 @@
+     local_intr_restore(intr_flag);
+ }
+ 
+-//lab4 请补充你在lab4中的代码
++//lab4: 2411520
++void schedule(void)
++{
++    bool intr_flag;
++    list_entry_t *le, *last;
++    struct proc_struct *next = NULL;
++
++    local_intr_save(intr_flag);
++    {
++        /* 进入调度点：当前线程已经把 CPU 让出来了 */
++        current->need_resched = 0;
++
++        /* 当前不是 idleproc 时从它的下一个节点开始，实现轮转；
++         * 当前是 idleproc 时从链表头开始，给所有线程平等机会。 */
++        last = (current == idleproc) ? &proc_list : &(current->list_link);
++        le = last;
++        do
++        {
++            if ((le = list_next(le)) != &proc_list)
++            {
++                next = le2proc(le, list_link);
++                if (next->state == PROC_RUNNABLE)
++                {
++                    break;
++                }
++            }
++        } while (le != last);
++
++        /* 找不到就绪线程时，用 idleproc 保底 */
++        if (next == NULL || next->state != PROC_RUNNABLE)
++        {
++            next = idleproc;
++        }
++        next->runs++;
++
++        if (next != current)
++        {
++            proc_run(next);
++        }
++    }
++    local_intr_restore(intr_flag);
++}
+--- original/kern/syscall/syscall.c
++++ lab5/code/kern/syscall/syscall.c
+@@ -5,20 +5,37 @@
+ #include <stdio.h>
+ #include <pmm.h>
+ #include <assert.h>
++#include <error.h>
+ 
+ 
++//lab5 function1 2412267
++static int sys_exit(uint64_t a[]) { return do_exit((int)a[0]); }
++static int sys_fork(uint64_t a[]) {
++    return do_fork(0,current->tf->gpr.sp,current->tf);
++}
++static int sys_wait(uint64_t a[]) { return do_wait((int)a[0],(int *)(uintptr_t)a[1]); }
++static int sys_exec(uint64_t a[]) {
++    return do_execve((const char *)(uintptr_t)a[0],a[1],(unsigned char *)(uintptr_t)a[2],a[3]);
++}
++static int sys_yield(uint64_t a[]) { return do_yield(); }
++static int sys_kill(uint64_t a[]) { return do_kill((int)a[0]); }
++static int sys_getpid(uint64_t a[]) { return current->pid; }
++static int sys_putc(uint64_t a[]) { cputchar((int)a[0]); return 0; }
++static int sys_pgdir(uint64_t a[]) { print_pgdir(); return 0; }
++
+ static int (*syscalls[])(uint64_t arg[]) = {
+-    [SYS_exit]              sys_exit,
+-    [SYS_fork]              sys_fork,
+-    [SYS_wait]              sys_wait,
+-    [SYS_exec]              sys_exec,
+-    [SYS_yield]             sys_yield,
+-    [SYS_kill]              sys_kill,
+-    [SYS_getpid]            sys_getpid,
+-    [SYS_putc]              sys_putc,
+-    [SYS_pgdir]             sys_pgdir,
++    [SYS_exit]=sys_exit, [SYS_fork]=sys_fork, [SYS_wait]=sys_wait,
++    [SYS_exec]=sys_exec, [SYS_yield]=sys_yield, [SYS_kill]=sys_kill,
++    [SYS_getpid]=sys_getpid, [SYS_putc]=sys_putc, [SYS_pgdir]=sys_pgdir,
+ };
++#define NUM_SYSCALLS (sizeof(syscalls)/sizeof(syscalls[0]))
+ 
+-#define NUM_SYSCALLS        ((sizeof(syscalls)) / (sizeof(syscalls[0])))
+-
+-//lab5 function1 YOUR CODE
++void syscall(void)
++{
++    struct trapframe *tf=current->tf;
++    uintptr_t num=tf->gpr.a0;
++    uint64_t arg[]={tf->gpr.a1,tf->gpr.a2,tf->gpr.a3,tf->gpr.a4,tf->gpr.a5};
++    int ret=-E_INVAL;
++    if(num<NUM_SYSCALLS && syscalls[num]!=NULL) ret=syscalls[num](arg);
++    tf->gpr.a0=(intptr_t)ret;
++}
+--- original/kern/trap/trap.c
++++ lab5/code/kern/trap/trap.c
+@@ -95,9 +95,41 @@
+ 
+ extern struct mm_struct *check_mm_struct;
+ 
+-//lab3 请补充你在lab3中的代码
++//lab3: 2411520 - timers now request scheduling, never shut down active users.
++void interrupt_handler(struct trapframe *tf)
++{
++    uintptr_t cause=tf->cause & ~((uintptr_t)1<<(__riscv_xlen-1));
++    if(cause==IRQ_S_TIMER) {
++        clock_set_next_event();
++        ++ticks;
++        /* A 100-tick quantum keeps the inherited 100 Hz timer while
++         * avoiding a context switch at every character syscall. */
++        if(current!=NULL && ticks%TICK_NUM==0) current->need_resched=1;
++    } else {
++        print_trapframe(tf);
++    }
++}
+ 
+-//lab5 function1 YOUR CODE update exception_handler
++
++//lab5 function1 2412267 update exception_handler
++void exception_handler(struct trapframe *tf)
++{
++    switch(tf->cause) {
++    case CAUSE_USER_ECALL:
++        tf->epc+=4;
++        syscall();
++        return;
++    default:
++        if(current!=NULL && !trap_in_kernel(tf)) {
++            cprintf("user exception: cause=%lu epc=0x%016lx tval=0x%016lx\n",
++                    tf->cause,tf->epc,tf->tval);
++            do_exit(-E_KILLED);
++        }
++        print_trapframe(tf);
++        panic("unhandled kernel exception");
++    }
++}
++
+ 
+ 
+ static inline void trap_dispatch(struct trapframe *tf)
+--- original/kern/trap/trapentry.S
++++ lab5/code/kern/trap/trapentry.S
+@@ -67,14 +67,60 @@
+ 
+     .macro RESTORE_ALL
+ 
+-    #lab3：填写你在lab3中实现的代码，并进行修改补充
++    #lab3 / lab5 function1: 2412267 - restore either S or U context.
++    LOAD s0, 32*REGBYTES(sp)
++    LOAD s1, 33*REGBYTES(sp)
++    csrw sstatus, s0
++    csrw sepc, s1
++    # U return: sscratch is the kernel stack top for the next U trap.
++    # S return: sscratch must be zero for nested kernel traps.
++    andi s0, s0, SSTATUS_SPP
++    bnez s0, 1f
++    addi s1, sp, 36*REGBYTES
++    csrw sscratch, s1
++    j 2f
++1:  csrw sscratch, zero
++2:
++    LOAD x1, 1*REGBYTES(sp)
++    LOAD x3, 3*REGBYTES(sp)
++    LOAD x4, 4*REGBYTES(sp)
++    LOAD x5, 5*REGBYTES(sp)
++    LOAD x6, 6*REGBYTES(sp)
++    LOAD x7, 7*REGBYTES(sp)
++    LOAD x8, 8*REGBYTES(sp)
++    LOAD x9, 9*REGBYTES(sp)
++    LOAD x10, 10*REGBYTES(sp)
++    LOAD x11, 11*REGBYTES(sp)
++    LOAD x12, 12*REGBYTES(sp)
++    LOAD x13, 13*REGBYTES(sp)
++    LOAD x14, 14*REGBYTES(sp)
++    LOAD x15, 15*REGBYTES(sp)
++    LOAD x16, 16*REGBYTES(sp)
++    LOAD x17, 17*REGBYTES(sp)
++    LOAD x18, 18*REGBYTES(sp)
++    LOAD x19, 19*REGBYTES(sp)
++    LOAD x20, 20*REGBYTES(sp)
++    LOAD x21, 21*REGBYTES(sp)
++    LOAD x22, 22*REGBYTES(sp)
++    LOAD x23, 23*REGBYTES(sp)
++    LOAD x24, 24*REGBYTES(sp)
++    LOAD x25, 25*REGBYTES(sp)
++    LOAD x26, 26*REGBYTES(sp)
++    LOAD x27, 27*REGBYTES(sp)
++    LOAD x28, 28*REGBYTES(sp)
++    LOAD x29, 29*REGBYTES(sp)
++    LOAD x30, 30*REGBYTES(sp)
++    LOAD x31, 31*REGBYTES(sp)
++    LOAD x2, 2*REGBYTES(sp)
+     .endm
+ 
+     .globl __alltraps
+ __alltraps:
+     SAVE_ALL
+ 
+-    #lab3:填写你在lab3中实现的代码
++    #lab3: 2414067
++    mv a0, sp
++    call trap
+     # sp should be the same as before "jal trap"
+ 
+     .globl __trapret
+--- original/tools/grade.sh
++++ lab5/code/tools/grade.sh
+@@ -156,6 +156,20 @@
+         $gdb -batch -nx -x $gdb_in > /dev/null 2>&1
+ 
+         kill $pid > /dev/null 2>&1
++    else
++        # Native Windows toolchains may not provide a RISC-V GDB. In that
++        # mode require the guest to actually finish, with a bounded timeout.
++        elapsed=0
++        while kill -0 "$pid" 2>/dev/null && [ "$elapsed" -lt "$timeout" ]; do
++            sleep 1
++            elapsed=$((elapsed + 1))
++        done
++        if kill -0 "$pid" 2>/dev/null; then
++            kill "$pid" 2>/dev/null
++            echo "QEMU timed out"
++            exit 1
++        fi
++        wait "$pid" || exit 1
+     fi
+ }
+ 
+@@ -312,10 +326,10 @@
+ swapimg=$(make_print swapimg)
+ 
+ ## set default qemu-options
+-qemuopts="-machine virt -nographic -bios default -device loader,file=bin/ucore.img,addr=0x80200000"
++qemuopts="-machine virt -nographic -bios default -kernel bin/ucore.img"
+ 
+ ## set break-function, default is readline
+-brkfun=readline
++brkfun=${GRADE_BRKFUN-readline}
+ 
+ default_check() {
+     pts=7
+@@ -440,4 +454,4 @@
+     ! - 'wait got too many'                                     \
+     ! - 'user panic at .*'
+ 
+-show_final+show_final
+--- original/user/libs/syscall.c
++++ lab5/code/user/libs/syscall.c
+@@ -1,73 +1,31 @@
+ #include <defs.h>
+ #include <unistd.h>
+-#include <stdarg.h>
+ #include <syscall.h>
+ 
+-#define MAX_ARGS            5
++/* Fixed-width RV64 operands avoid variadic reads past the provided arguments
++ * and the skeleton's eight-byte store into a four-byte int. */
++static inline int syscall(uintptr_t num, uintptr_t x1, uintptr_t x2,
++                          uintptr_t x3, uintptr_t x4, uintptr_t x5)
++{
++    register uintptr_t a0 asm("a0")=num;
++    register uintptr_t a1 asm("a1")=x1;
++    register uintptr_t a2 asm("a2")=x2;
++    register uintptr_t a3 asm("a3")=x3;
++    register uintptr_t a4 asm("a4")=x4;
++    register uintptr_t a5 asm("a5")=x5;
++    asm volatile("ecall" : "+r"(a0) : "r"(a1),"r"(a2),"r"(a3),"r"(a4),"r"(a5) : "memory");
++    return (int)a0;
++}
++int sys_exit(int64_t code) { return syscall(SYS_exit,code,0,0,0,0); }
++int sys_fork(void) { return syscall(SYS_fork,0,0,0,0,0); }
++int sys_wait(int64_t pid,int *store) { return syscall(SYS_wait,pid,(uintptr_t)store,0,0,0); }
++int sys_yield(void) { return syscall(SYS_yield,0,0,0,0,0); }
++int sys_kill(int64_t pid) { return syscall(SYS_kill,pid,0,0,0,0); }
++int sys_getpid(void) { return syscall(SYS_getpid,0,0,0,0,0); }
++int sys_putc(int64_t c) { return syscall(SYS_putc,c,0,0,0,0); }
++int sys_pgdir(void) { return syscall(SYS_pgdir,0,0,0,0,0); }
+ 
+-static inline int
+-syscall(int64_t num, ...) {
+-    va_list ap;
+-    va_start(ap, num);
+-    uint64_t a[MAX_ARGS];
+-    int i, ret;
+-    for (i = 0; i < MAX_ARGS; i ++) {
+-        a[i] = va_arg(ap, uint64_t);
+-    }
+-    va_end(ap);
+-
+-    asm volatile (
+-        "ld a0, %1\n"
+-        "ld a1, %2\n"
+-        "ld a2, %3\n"
+-        "ld a3, %4\n"
+-        "ld a4, %5\n"
+-    	"ld a5, %6\n"
+-        "ecall\n"
+-        "sd a0, %0"
+-        : "=m" (ret)
+-        : "m"(num), "m"(a[0]), "m"(a[1]), "m"(a[2]), "m"(a[3]), "m"(a[4])
+-        :"memory");
+-    return ret;
++int sys_exec(const char *name, size_t len, unsigned char *binary, size_t size)
++{
++    return syscall(SYS_exec,(uintptr_t)name,len,(uintptr_t)binary,size,0);
+ }
+-
+-int
+-sys_exit(int64_t error_code) {
+-    return syscall(SYS_exit, error_code);
+-}
+-
+-int
+-sys_fork(void) {
+-    return syscall(SYS_fork);
+-}
+-
+-int
+-sys_wait(int64_t pid, int *store) {
+-    return syscall(SYS_wait, pid, store);
+-}
+-
+-int
+-sys_yield(void) {
+-    return syscall(SYS_yield);
+-}
+-
+-int
+-sys_kill(int64_t pid) {
+-    return syscall(SYS_kill, pid);
+-}
+-
+-int
+-sys_getpid(void) {
+-    return syscall(SYS_getpid);
+-}
+-
+-int
+-sys_putc(int64_t c) {
+-    return syscall(SYS_putc, c);
+-}
+-
+-int
+-sys_pgdir(void) {
+-    return syscall(SYS_pgdir);
+-}
+-
+--- original/user/libs/syscall.h
++++ lab5/code/user/libs/syscall.h
+@@ -4,6 +4,7 @@
+ int sys_exit(int64_t error_code);
+ int sys_fork(void);
+ int sys_wait(int64_t pid, int *store);
++int sys_exec(const char *name, size_t len, unsigned char *binary, size_t size);
+ int sys_yield(void);
+ int sys_kill(int64_t pid);
+ int sys_getpid(void);
+--- original/user/libs/ulib.c
++++ lab5/code/user/libs/ulib.c
+@@ -2,6 +2,7 @@
+ #include <syscall.h>
+ #include <stdio.h>
+ #include <ulib.h>
++#include <string.h>
+ 
+ void
+ exit(int error_code) {
+@@ -46,3 +47,8 @@
+     sys_pgdir();
+ }
+ 
++
++int exec(const char *name, unsigned char *binary, size_t size)
++{
++    return sys_exec(name,strlen(name),binary,size);
++}
+--- original/user/libs/ulib.h
++++ lab5/code/user/libs/ulib.h
+@@ -25,6 +25,7 @@
+ 
+ void __noreturn exit(int error_code);
+ int fork(void);
++int exec(const char *name, unsigned char *binary, size_t size);
+ int wait(void);
+ int waitpid(int pid, int *store);
+ void yield(void);

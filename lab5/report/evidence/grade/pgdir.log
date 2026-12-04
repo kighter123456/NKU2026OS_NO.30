@@ -1,0 +1,232 @@
+
+OpenSBI v1.5.1
+   ____                    _____ ____ _____
+  / __ \                  / ____|  _ \_   _|
+ | |  | |_ __   ___ _ __ | (___ | |_) || |
+ | |  | | '_ \ / _ \ '_ \ \___ \|  _ < | |
+ | |__| | |_) |  __/ | | |____) | |_) || |_
+  \____/| .__/ \___|_| |_|_____/|____/_____|
+        | |
+        |_|
+
+Platform Name             : riscv-virtio,qemu
+Platform Features         : medeleg
+Platform HART Count       : 1
+Platform IPI Device       : aclint-mswi
+Platform Timer Device     : aclint-mtimer @ 10000000Hz
+Platform Console Device   : uart8250
+Platform HSM Device       : ---
+Platform PMU Device       : ---
+Platform Reboot Device    : syscon-reboot
+Platform Shutdown Device  : syscon-poweroff
+Platform Suspend Device   : ---
+Platform CPPC Device      : ---
+Firmware Base             : 0x80000000
+Firmware Size             : 327 KB
+Firmware RW Offset        : 0x40000
+Firmware RW Size          : 71 KB
+Firmware Heap Offset      : 0x49000
+Firmware Heap Size        : 35 KB (total), 2 KB (reserved), 11 KB (used), 21 KB (free)
+Firmware Scratch Size     : 4096 B (total), 416 B (used), 3680 B (free)
+Runtime SBI Version       : 2.0
+
+Domain0 Name              : root
+Domain0 Boot HART         : 0
+Domain0 HARTs             : 0*
+Domain0 Region00          : 0x0000000000100000-0x0000000000100fff M: (I,R,W) S/U: (R,W)
+Domain0 Region01          : 0x0000000010000000-0x0000000010000fff M: (I,R,W) S/U: (R,W)
+Domain0 Region02          : 0x0000000002000000-0x000000000200ffff M: (I,R,W) S/U: ()
+Domain0 Region03          : 0x0000000080040000-0x000000008005ffff M: (R,W) S/U: ()
+Domain0 Region04          : 0x0000000080000000-0x000000008003ffff M: (R,X) S/U: ()
+Domain0 Region05          : 0x000000000c400000-0x000000000c5fffff M: (I,R,W) S/U: (R,W)
+Domain0 Region06          : 0x000000000c000000-0x000000000c3fffff M: (I,R,W) S/U: (R,W)
+Domain0 Region07          : 0x0000000000000000-0xffffffffffffffff M: () S/U: (R,W,X)
+Domain0 Next Address      : 0x0000000080200000
+Domain0 Next Arg1         : 0x0000000087e00000
+Domain0 Next Mode         : S-mode
+Domain0 SysReset          : yes
+Domain0 SysSuspend        : yes
+
+Boot HART ID              : 0
+Boot HART Domain          : root
+Boot HART Priv Version    : v1.12
+Boot HART Base ISA        : rv64imafdch
+Boot HART ISA Extensions  : sstc,zicntr,zihpm,zicboz,zicbom,sdtrig,svadu
+Boot HART PMP Count       : 16
+Boot HART PMP Granularity : 2 bits
+Boot HART PMP Address Bits: 54
+Boot HART MHPM Info       : 16 (0x0007fff8)
+Boot HART Debug Triggers  : 2 triggers
+Boot HART MIDELEG         : 0x0000000000001666
+Boot HART MEDELEG         : 0x0000000000f0b509
+DTB Init
+HartID: 0
+DTB Address: 0x87e00000
+Physical Memory from DTB:
+  Base: 0x0000000080000000
+  Size: 0x0000000008000000 (128 MB)
+  End:  0x0000000087ffffff
+DTB init completed
+(THU.CST) os is loading ...
+
+Special kernel symbols:
+  entry  0xc020004a (virtual)
+  etext  0xc0206ab0 (virtual)
+  edata  0xc02a32e0 (virtual)
+  end    0xc02a7790 (virtual)
+Kernel executable memory footprint: 670KB
+memory management: default_pmm_manager
+physical memory: [0x0000000080000000, 0x0000000088000000)
+Page descriptors: [0x00000000802a8000, 0x00000000804a8000), sizeof(Page)=64
+free memory: [0x00000000804a8000, 0x0000000088000000), pages=31576
+check_alloc_page() succeeded!
+check_pgdir() succeeded!
+check_boot_pgdir() succeeded!
+use SLOB allocator
+kmalloc_init() succeeded!
+check_vma_struct() succeeded!
+check_vmm() succeeded.
+[Test Process Create] PASS
+++ setup timer interrupts
+[Test Syscall] PASS
+[Test Process Control] PASS
+kernel_execve: pid = 2, name = "pgdir".
+I am 2, print pgdir.
+Sv39 page directory:
+  root[0] = 0x000000002013c001
+    directory[4] = 0x000000002013c401
+      pages[0,1): PA=0x00000000804ef000 flags=0x5b
+  root[1] = 0x000000002013cc01
+    directory[511] = 0x000000002013d001
+      pages[257,258): PA=0x00000000804f2000 flags=0xd7
+      pages[258,512): PA=0x00000000804f5000 flags=0xd7
+  root[511] = 0x000000002012a401
+    directory[1] = 0x000000002012a801
+      pages[0,512): PA=0x0000000080200000 flags=0xcf
+    directory[2] = 0x000000002012ac01
+      pages[0,512): PA=0x0000000080400000 flags=0xcf
+    directory[3] = 0x000000002012b001
+      pages[0,512): PA=0x0000000080600000 flags=0xcf
+    directory[4] = 0x000000002012b401
+      pages[0,512): PA=0x0000000080800000 flags=0xcf
+    directory[5] = 0x000000002012b801
+      pages[0,512): PA=0x0000000080a00000 flags=0xcf
+    directory[6] = 0x000000002012bc01
+      pages[0,512): PA=0x0000000080c00000 flags=0xcf
+    directory[7] = 0x000000002012c001
+      pages[0,512): PA=0x0000000080e00000 flags=0xcf
+    directory[8] = 0x000000002012c401
+      pages[0,512): PA=0x0000000081000000 flags=0xcf
+    directory[9] = 0x000000002012c801
+      pages[0,512): PA=0x0000000081200000 flags=0xcf
+    directory[10] = 0x000000002012cc01
+      pages[0,512): PA=0x0000000081400000 flags=0xcf
+    directory[11] = 0x000000002012d001
+      pages[0,512): PA=0x0000000081600000 flags=0xcf
+    directory[12] = 0x000000002012d401
+      pages[0,512): PA=0x0000000081800000 flags=0xcf
+    directory[13] = 0x000000002012d801
+      pages[0,512): PA=0x0000000081a00000 flags=0xcf
+    directory[14] = 0x000000002012dc01
+      pages[0,512): PA=0x0000000081c00000 flags=0xcf
+    directory[15] = 0x000000002012e001
+      pages[0,512): PA=0x0000000081e00000 flags=0xcf
+    directory[16] = 0x000000002012e401
+      pages[0,512): PA=0x0000000082000000 flags=0xcf
+    directory[17] = 0x000000002012e801
+      pages[0,512): PA=0x0000000082200000 flags=0xcf
+    directory[18] = 0x000000002012ec01
+      pages[0,512): PA=0x0000000082400000 flags=0xcf
+    directory[19] = 0x000000002012f001
+      pages[0,512): PA=0x0000000082600000 flags=0xcf
+    directory[20] = 0x000000002012f401
+      pages[0,512): PA=0x0000000082800000 flags=0xcf
+    directory[21] = 0x000000002012f801
+      pages[0,512): PA=0x0000000082a00000 flags=0xcf
+    directory[22] = 0x000000002012fc01
+      pages[0,512): PA=0x0000000082c00000 flags=0xcf
+    directory[23] = 0x0000000020130001
+      pages[0,512): PA=0x0000000082e00000 flags=0xcf
+    directory[24] = 0x0000000020130401
+      pages[0,512): PA=0x0000000083000000 flags=0xcf
+    directory[25] = 0x0000000020130801
+      pages[0,512): PA=0x0000000083200000 flags=0xcf
+    directory[26] = 0x0000000020130c01
+      pages[0,512): PA=0x0000000083400000 flags=0xcf
+    directory[27] = 0x0000000020131001
+      pages[0,512): PA=0x0000000083600000 flags=0xcf
+    directory[28] = 0x0000000020131401
+      pages[0,512): PA=0x0000000083800000 flags=0xcf
+    directory[29] = 0x0000000020131801
+      pages[0,512): PA=0x0000000083a00000 flags=0xcf
+    directory[30] = 0x0000000020131c01
+      pages[0,512): PA=0x0000000083c00000 flags=0xcf
+    directory[31] = 0x0000000020132001
+      pages[0,512): PA=0x0000000083e00000 flags=0xcf
+    directory[32] = 0x0000000020132401
+      pages[0,512): PA=0x0000000084000000 flags=0xcf
+    directory[33] = 0x0000000020132801
+      pages[0,512): PA=0x0000000084200000 flags=0xcf
+    directory[34] = 0x0000000020132c01
+      pages[0,512): PA=0x0000000084400000 flags=0xcf
+    directory[35] = 0x0000000020133001
+      pages[0,512): PA=0x0000000084600000 flags=0xcf
+    directory[36] = 0x0000000020133401
+      pages[0,512): PA=0x0000000084800000 flags=0xcf
+    directory[37] = 0x0000000020133801
+      pages[0,512): PA=0x0000000084a00000 flags=0xcf
+    directory[38] = 0x0000000020133c01
+      pages[0,512): PA=0x0000000084c00000 flags=0xcf
+    directory[39] = 0x0000000020134001
+      pages[0,512): PA=0x0000000084e00000 flags=0xcf
+    directory[40] = 0x0000000020134401
+      pages[0,512): PA=0x0000000085000000 flags=0xcf
+    directory[41] = 0x0000000020134801
+      pages[0,512): PA=0x0000000085200000 flags=0xcf
+    directory[42] = 0x0000000020134c01
+      pages[0,512): PA=0x0000000085400000 flags=0xcf
+    directory[43] = 0x0000000020135001
+      pages[0,512): PA=0x0000000085600000 flags=0xcf
+    directory[44] = 0x0000000020135401
+      pages[0,512): PA=0x0000000085800000 flags=0xcf
+    directory[45] = 0x0000000020135801
+      pages[0,512): PA=0x0000000085a00000 flags=0xcf
+    directory[46] = 0x0000000020135c01
+      pages[0,512): PA=0x0000000085c00000 flags=0xcf
+    directory[47] = 0x0000000020136001
+      pages[0,512): PA=0x0000000085e00000 flags=0xcf
+    directory[48] = 0x0000000020136401
+      pages[0,512): PA=0x0000000086000000 flags=0xcf
+    directory[49] = 0x0000000020136801
+      pages[0,512): PA=0x0000000086200000 flags=0xcf
+    directory[50] = 0x0000000020136c01
+      pages[0,512): PA=0x0000000086400000 flags=0xcf
+    directory[51] = 0x0000000020137001
+      pages[0,512): PA=0x0000000086600000 flags=0xcf
+    directory[52] = 0x0000000020137401
+      pages[0,512): PA=0x0000000086800000 flags=0xcf
+    directory[53] = 0x0000000020137801
+      pages[0,512): PA=0x0000000086a00000 flags=0xcf
+    directory[54] = 0x0000000020137c01
+      pages[0,512): PA=0x0000000086c00000 flags=0xcf
+    directory[55] = 0x0000000020138001
+      pages[0,512): PA=0x0000000086e00000 flags=0xcf
+    directory[56] = 0x0000000020138401
+      pages[0,512): PA=0x0000000087000000 flags=0xcf
+    directory[57] = 0x0000000020138801
+      pages[0,512): PA=0x0000000087200000 flags=0xcf
+    directory[58] = 0x0000000020138c01
+      pages[0,512): PA=0x0000000087400000 flags=0xcf
+    directory[59] = 0x0000000020139001
+      pages[0,512): PA=0x0000000087600000 flags=0xcf
+    directory[60] = 0x0000000020139401
+      pages[0,512): PA=0x0000000087800000 flags=0xcf
+    directory[61] = 0x0000000020139801
+      pages[0,512): PA=0x0000000087a00000 flags=0xcf
+    directory[62] = 0x0000000020139c01
+      pages[0,512): PA=0x0000000087c00000 flags=0xcf
+    directory[63] = 0x000000002013a001
+      pages[0,512): PA=0x0000000087e00000 flags=0xcf
+pgdir pass.
+all user-mode processes have quit.
+init check memory pass.

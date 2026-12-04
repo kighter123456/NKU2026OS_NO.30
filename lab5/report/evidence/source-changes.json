@@ -1,0 +1,95 @@
+{
+  "package_sha256": "4dd863d539fc70eb6df24eaab2b45cda7cbf9c7d47817fbee20bda4926b42ae2",
+  "changed_files": [
+    {
+      "file": "Makefile",
+      "original_sha256": "e5d0df9c8d61fab555c743a6dba2d6da75e1074f663406c8b636857cb7a0f386",
+      "final_sha256": "9d3761b340ed9d4797bcc7082080fd190655af311181b22c03546f2773cd8a6d"
+    },
+    {
+      "file": "kern/init/entry.S",
+      "original_sha256": "112bcbb3c7b6d294dd9cdcb351c0015fd858feaec0b418c048126bca1b5343ba",
+      "final_sha256": "5e36f9e387a03e18b82964f9bcf668ca5d195f06d1c12d591529f2811811d17b"
+    },
+    {
+      "file": "kern/mm/default_pmm.c",
+      "original_sha256": "22561d2032e39f1e47417d255697bb0cda85f56cace1992784c683edbec3f74c",
+      "final_sha256": "7f7f3baefdcd22ff97ccd20fd2822f6bd373b5cefdc61f5b1e4945a6dbe0a660"
+    },
+    {
+      "file": "kern/mm/kmalloc.c",
+      "original_sha256": "bbed6804045cd1ce4bb18c1ba6de6aaa8cc94f2f02e594529e6d27b0eb107f5c",
+      "final_sha256": "1580631547b3a84e7c18a16e4304415a4fe7afe0026af05ab5972933087f1833"
+    },
+    {
+      "file": "kern/mm/kmalloc.h",
+      "original_sha256": "a7686714c244ff5900783fac12f858684274af74962148fe5d49f32e9225dd02",
+      "final_sha256": "18ee606b4dc3e9c4a3d6667669c28b8ec518033c713fb926b081af1dbe55a7d5"
+    },
+    {
+      "file": "kern/mm/pmm.c",
+      "original_sha256": "ea1f00c48dac968f915d51fb559088bf1c7b0fd257d3579edabeb1b1546aab34",
+      "final_sha256": "2965a93a479831cac480c8421e999da4b61a7c4f2f2c701ae3ce13d26e52fdfd"
+    },
+    {
+      "file": "kern/mm/vmm.c",
+      "original_sha256": "cb770dc1ad5102d8afa653cb80f3ef3d77aff7863ac4f0b4ca5f3d97a09c74cb",
+      "final_sha256": "1ef824787580a8ce1ef43963e4066e1dac06c53ab7a7e2c52d259fb47ccd64e7"
+    },
+    {
+      "file": "kern/process/proc.c",
+      "original_sha256": "e87c7e3fc074185278fdb13a2fd80c560eb22c81ea7737144167948493461f09",
+      "final_sha256": "3ca4519656be056241fc5e3c2d70140185678bd172d3ae89bd6fdc259eaf1cab"
+    },
+    {
+      "file": "kern/process/switch.S",
+      "original_sha256": "d13a4aad49785f01a5140a696ecedc307832bc3cd78305f50d74c3a7b3aed5fa",
+      "final_sha256": "08ebab9c141eca5719df6a1e70b21aefcf598290f07e61403db2d5477cc90fc3"
+    },
+    {
+      "file": "kern/schedule/sched.c",
+      "original_sha256": "8985e7420329abf9afdb822624081e595ed5c8c84bc6cce9a7abad7080e41dd7",
+      "final_sha256": "66d6c5668f6a33e8202c9b935375bd58110e11c74f374cb5a6e760db0943b456"
+    },
+    {
+      "file": "kern/syscall/syscall.c",
+      "original_sha256": "328f678e25659c4ad6790f46ecf63c8c3ac413d931db792c6eacc65a5c61661e",
+      "final_sha256": "e1e7887ed56252edd7031fd2ce4202c4cf792b6637fc58b2ed23db349ff05d6e"
+    },
+    {
+      "file": "kern/trap/trap.c",
+      "original_sha256": "20d96c6e5089c644261e7d2463d0a69fc164048ee6e3cc3eebad33d2dfae0226",
+      "final_sha256": "fa92be22643276c591082634718eda60de8efa76115242daab146e7b69361806"
+    },
+    {
+      "file": "kern/trap/trapentry.S",
+      "original_sha256": "416c28b0a839bce542d3569f53ef108a633adc861845b2816f69ca153cc7d92a",
+      "final_sha256": "fdd7471a8cf1332691cb06c61414d3b6ba57b113ad761882d804755b653902ea"
+    },
+    {
+      "file": "tools/grade.sh",
+      "original_sha256": "a23381232a8231db5974a3d3b6910da912c2a21cb508019476e06534cef38ee9",
+      "final_sha256": "51f20144885a8840f69a3dbeceda9518415258aa01deb4f096bc962ef8978396"
+    },
+    {
+      "file": "user/libs/syscall.c",
+      "original_sha256": "915897f788ec81335358215f673cb32f5d6f1d5773502453606ab766b1037c6d",
+      "final_sha256": "c21490514e33644dff5128a5ebe9a5956462730b12d0ce47929c18c97756aded"
+    },
+    {
+      "file": "user/libs/syscall.h",
+      "original_sha256": "8301272e0699fe6d71a4b451cece8315e4e4dcf3e72ade82c4264df20c1d8cba",
+      "final_sha256": "9933c953c7c1c37cdbc437f6ade92d7bfad6941ec8c0f859baa37956213add01"
+    },
+    {
+      "file": "user/libs/ulib.c",
+      "original_sha256": "9e3f1dac78f5995f44ee49ee5ffeb1e60bc915a557132e16ba5dbbfc755f19df",
+      "final_sha256": "190b11d734d2d379842144161414940dc03de4b28fd51f75b9073c00f3560eaf"
+    },
+    {
+      "file": "user/libs/ulib.h",
+      "original_sha256": "0b0d97a484c8b50978e62abee4ed99a12bb41d2784befbf2a3e453188a993eb1",
+      "final_sha256": "01511bd5ee96644e2eca235400cfd9aa3b9e54ff873472fa78aaf99c20f3b6ee"
+    }
+  ]
+}

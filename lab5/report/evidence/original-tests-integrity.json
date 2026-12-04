@@ -1,0 +1,74 @@
+{
+  "tools/test_lab5.c": {
+    "sha256": "c2893891c97e5ef0995c8cead8d15885975e677b8e2e290e4f700b14541de4c7",
+    "matches_original": true
+  },
+  "tools/test_lab5.h": {
+    "sha256": "2ba6e78271d2badb8721c9706eaca2410b828086f02a5c29388ac5104bea0c1c",
+    "matches_original": true
+  },
+  "tools/inject.py": {
+    "sha256": "6ff9a71187a3167880201a416c4c0ec59a91f696d5e1827f86c195087fd4b893",
+    "matches_original": true
+  },
+  "user/badarg.c": {
+    "sha256": "cf709d554aaecd51ae3f9ae0eb9ebb2d0f89c7025ff75d2d392651cc45252349",
+    "matches_original": true
+  },
+  "user/badsegment.c": {
+    "sha256": "d8b8f82e6d91c4937b1fe8679709673ce4f3b738068e8e327aa465f137e4e5a4",
+    "matches_original": true
+  },
+  "user/divzero.c": {
+    "sha256": "fb2c3a5a9e065288f8880c55e2cb4a13f7b132127ad112cf4e2b5692a44513a4",
+    "matches_original": true
+  },
+  "user/exit.c": {
+    "sha256": "28c9ba9dd92d60475ff21e3e364054b7adaa3df75738a7a10d5158e65a6619d2",
+    "matches_original": true
+  },
+  "user/faultread.c": {
+    "sha256": "eea91ffd40b8a0973e63f13e97761881c5f4fb5af6b956c9e464dc3ce9e27b2d",
+    "matches_original": true
+  },
+  "user/faultreadkernel.c": {
+    "sha256": "74a0d2d884ec594515bc06111e5696668f1e64f72f373b904fc32c98a5aa9794",
+    "matches_original": true
+  },
+  "user/forktest.c": {
+    "sha256": "c6a3e179f6e540d871c4918f50df7eef7068a6c337550fc947d9f19b9db56fd6",
+    "matches_original": true
+  },
+  "user/forktree.c": {
+    "sha256": "333c216baab96efe906ddbf4b4ba10c398a45a28cd27d6358031c1e0804e2a01",
+    "matches_original": true
+  },
+  "user/hello.c": {
+    "sha256": "0c6cc7d63fa1078166d18944a8ea26942e2e9819a02135367e6707387ccccdef",
+    "matches_original": true
+  },
+  "user/pgdir.c": {
+    "sha256": "7fffb42058a72b158db0e518f8cc40cbe5277a007cbd31e5b3942c84872772f0",
+    "matches_original": true
+  },
+  "user/softint.c": {
+    "sha256": "1574e4f290cd560a5ebd8ff802afa62f7b2685d2a61dd8214fca1817661ee2ea",
+    "matches_original": true
+  },
+  "user/spin.c": {
+    "sha256": "ad9efcebbc45839283227597e2f87b25cade034fa840fee17bf6796e935338d1",
+    "matches_original": true
+  },
+  "user/testbss.c": {
+    "sha256": "12280ebf77388cb4d2d47d913d5132c5bbacad0ab70bbc60f4ce0d84f3a1bd11",
+    "matches_original": true
+  },
+  "user/waitkill.c": {
+    "sha256": "42c3b409a5e1fcca988fc345c8896c1fa321342447607e65ae42cd7a16ac46d9",
+    "matches_original": true
+  },
+  "user/yield.c": {
+    "sha256": "29b9dd6349845b9e50280b3932f6c4f30cd266c37fdc0a5d3016cfe40f026bde",
+    "matches_original": true
+  }
+}

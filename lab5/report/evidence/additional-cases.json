@@ -1,0 +1,14 @@
+{
+  "forktree": {
+    "qemu_exit": 0,
+    "passed": true
+  },
+  "waitkill": {
+    "qemu_exit": 0,
+    "passed": true
+  },
+  "hello": {
+    "qemu_exit": 0,
+    "passed": true
+  }
+}
