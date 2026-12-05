@@ -509,12 +509,14 @@ helper_sret 检查权限、返回地址和 TSR 等条件，读取 sepc，执行 
 | 观察点 | 关键值或关系 | 谁完成转换 |
 |---|---|---|
 | 用户 ecall 前 | a0=18，sp=0x7fffffe0，sscratch=0xffffffffc0512ec0 | 用户库及上次返回 |
-| stvec 入口第一条 | sepc=0x80009e，scause=8，尚未换栈 | 模拟硬件 |
+| 目标 ECALL 的硬件入口 | 宿主记录 sepc=0x80009e、scause=8、PC=stvec；换栈随后由汇编完成 | 模拟硬件；原因值来自宿主目标断点 |
 | 内核 syscall | tf.epc=0x8000a2，tf.gpr.sp 保留用户 sp，sscratch=0 | SAVE_ALL、exception_handler |
 | sret 前 | a0=2，sepc=0x8000a2，sp 为原用户值，SPP=0 | syscall、RESTORE_ALL |
 | 返回用户 | PC=0x8000a2，a0=2，sp 不变 | sret 及生成代码 |
 
 sscratch 不是永远保存同一个栈：用户运行时提供下次内核入口栈位置；进入内核保存用户 sp 后清零，使内核嵌套异常沿当前栈运行；返回 U 态前重新设置。context 用于调度切换，trapframe 用于完整 Trap 现场，本次观察也解释了为何不能只保留其中一个。
+
+日志核对补充：客体日志中标为 HARDWARE TRAP ENTRY 的一次暂停实际显示 scause=0x8000000000000005，即 S 定时中断，不能把这次暂停称为纯粹的目标 ECALL 现场。客体脚本只断言了入口 PC 和 sepc，未断言 scause。用户 ECALL 原因 8 和 U→S 的直接证据来自宿主目标运行时断点；客体记录确认内核 syscall 分发及后续返回。入口断点可能遇到其他 Trap，需结合真实原因值判断，不能仅凭阶段标签或 PASS 文本。这也是当前客体自动检查的局限。
 
 ![系统调用的状态与执行层次](images/ecall-flow.png)
 

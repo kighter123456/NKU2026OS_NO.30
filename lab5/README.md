@@ -4,6 +4,7 @@
 
 - [完整实验报告](report/report.md)：整体逻辑、模块实现、spec/提示词、迭代、思考题、COW 状态机、受控错误模拟、TCG 和调试细节。
 - [小组分工与交接](分工.md)：A/B/C 的对应源码、报告责任和答辩验收。
+- [课程末尾问题讲解](课程末尾问题讲解.md)：按指导书末尾问题解释概念、因果关系、对应文件及答辩回答。
 - [原评分日志](report/evidence/lab5-grade.log)、[COW 结果](report/evidence/cow/summary.json)、[双 GDB 日志](report/evidence/dual-gdb/)。
 
 ## 编译和普通运行
