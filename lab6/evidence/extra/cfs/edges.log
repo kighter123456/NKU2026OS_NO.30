@@ -1,0 +1,11 @@
+CFS placement, ties, accounting and idle floor PASS
+sched class: CFS_scheduler
+main: fork ok,now need to wait pids.
+main: pid 3, acc 244000, time 2020
+main: pid 4, acc 464000, time 2020
+main: pid 5, acc 688000, time 2020
+main: pid 6, acc 912000, time 2020
+main: pid 7, acc 1112000, time 2020
+main: wait pids over
+sched result: 1 2 3 4 5
+init check memory pass.

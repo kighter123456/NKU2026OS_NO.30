@@ -1,0 +1,18 @@
+estimated ticks 8,2,2,0
+SJF 8,2,2,1
+ready A@0 B@0 C@0 D@0
+start B@0 C@2 A@5 D@14
+done B@2 C@5 A@14 D@16
+memory check PASS
+estimated ticks 8,2,2,0
+SJF 1,10,2,1
+ready A@0 B@0 C@0 D@0
+start B@0 C@12 A@14 D@16
+done B@12 C@14 A@16 D@17
+memory check PASS
+estimated ticks 0,0,0,0
+SJF 1,2,3,4
+ready A@0 B@0 C@0 D@0
+start A@0 B@1 C@4 D@7
+done A@1 B@4 C@7 D@12
+memory check PASS

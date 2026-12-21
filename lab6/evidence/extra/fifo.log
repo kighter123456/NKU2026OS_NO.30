@@ -1,0 +1,5 @@
+FIFO 10,1,1
+ready A@0 B@0 C@0
+start A@0 B@12 C@13
+done A@12 B@13 C@14
+memory check PASS
